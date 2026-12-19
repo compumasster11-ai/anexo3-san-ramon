@@ -2,7 +2,6 @@ import React from 'react';
 import { ArrowRight, Check } from 'lucide-react';
 import type { ClassroomConfig, SedeColegio } from '../types';
 import {
-  AREAS_OFICIALES_ANEXO_3,
   AREAS_POR_NIVEL,
   GRADOS_POR_NIVEL,
   SEDES,
@@ -94,10 +93,6 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
       ? config.areasSeleccionadas.filter((a) => a !== area)
       : [...config.areasSeleccionadas, area];
     onChange({ ...config, areasSeleccionadas: nextAreas });
-  };
-
-  const selectOfficialAnexo3 = () => {
-    onChange({ ...config, areasSeleccionadas: [...AREAS_OFICIALES_ANEXO_3] });
   };
 
   const selectAllAreas = () => {
@@ -385,24 +380,16 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
               Áreas curriculares a incluir (Sección IV)
             </h2>
             <p className="text-sm text-slate-600 mt-0.5 tabular-nums">
-              {config.areasSeleccionadas.length} de {availableAreas.length} áreas seleccionadas
+              {config.areasSeleccionadas.length} de {availableAreas.length} áreas CNEB · al exportar se agrupan en las 8 filas oficiales del Anexo N.° 3
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <button
               type="button"
-              onClick={selectOfficialAnexo3}
+              onClick={selectAllAreas}
               className="text-[#0369A1] hover:text-[#0C4A6E] font-medium underline underline-offset-2 cursor-pointer whitespace-nowrap"
             >
-              Formato oficial PDF (8 áreas)
-            </button>
-            <span className="text-slate-300" aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={selectAllAreas}
-              className="text-slate-600 hover:text-slate-900 font-medium cursor-pointer whitespace-nowrap"
-            >
-              Marcar todas
+              Marcar todas (11 áreas CNEB)
             </button>
           </div>
         </div>

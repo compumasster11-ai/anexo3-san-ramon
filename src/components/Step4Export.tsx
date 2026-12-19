@@ -5,12 +5,13 @@ import {
   ChevronRight,
   Download,
   FileDown,
+  FolderArchive,
   Printer,
   Upload,
 } from 'lucide-react';
 import type { ClassroomData, StudentRecord } from '../types';
 import { FichaPreview } from './FichaPreview';
-import { downloadWordDocument } from '../lib/exportDoc';
+import { downloadClassroomZip, downloadWordDocument } from '../lib/exportDoc';
 
 interface Step4ExportProps {
   classroom: ClassroomData;
@@ -32,13 +33,13 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
   onBack,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [exporting, setExporting] = useState<'single' | 'all' | null>(null);
+  const [exporting, setExporting] = useState<'single' | 'all' | 'zip' | null>(null);
   const { config, students } = classroom;
 
   const safeIndex = Math.min(Math.max(0, selectedStudentIndex), Math.max(0, students.length - 1));
   const currentStudent = students[safeIndex];
 
-  const handleDownloadWord = async (mode: 'single' | 'all') => {
+  const handleDownloadWord = async (mode: 'single' | 'all' | 'zip') => {
     if (exporting) return;
     setExporting(mode);
     try {
@@ -46,6 +47,8 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
         await downloadWordDocument(config, [currentStudent], currentStudent.name.slice(0, 24));
       } else if (mode === 'all') {
         await downloadWordDocument(config, students);
+      } else if (mode === 'zip') {
+        await downloadClassroomZip(config, students);
       }
     } finally {
       setExporting(null);
@@ -184,12 +187,21 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
                 Formato oficial MINEDU: 2 páginas A4 por estudiante
               </div>
             </div>
-            <div className="flex gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button
+                type="button"
+                disabled={exporting !== null}
+                onClick={() => void handleDownloadWord('zip')}
+                className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-lg bg-[#0C4A6E] hover:bg-[#082F49] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <FolderArchive className="w-4 h-4" />
+                {exporting === 'zip' ? 'Empaquetando...' : 'Carpeta (.zip)'}
+              </button>
               <button
                 type="button"
                 disabled={exporting !== null}
                 onClick={() => void handleDownloadWord('all')}
-                className="flex-1 inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#0369A1] hover:bg-[#075985] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-lg bg-[#0369A1] hover:bg-[#075985] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <FileDown className="w-4 h-4" />
                 {exporting === 'all' ? 'Generando...' : 'Word (.docx)'}
@@ -197,7 +209,7 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
               <button
                 type="button"
                 onClick={onPrintAll}
-                className="flex-1 inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Printer className="w-4 h-4" />
                 PDF / Imprimir

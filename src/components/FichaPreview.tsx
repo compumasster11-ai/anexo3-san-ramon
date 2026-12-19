@@ -1,6 +1,7 @@
 import React from 'react';
 import type { ClassroomConfig, StudentRecord } from '../types';
 import { NOTA_LABELS, SEDE_DISPLAY_LABELS, getViveConMulti } from '../lib/templates';
+import { mapAreasToOfficialRows } from '../lib/phraseBank';
 
 interface FichaPreviewProps {
   config: ClassroomConfig;
@@ -349,25 +350,34 @@ export const FichaPreview: React.FC<FichaPreviewProps> = ({
             </tr>
           </thead>
           <tbody>
-            {config.areasSeleccionadas.map((area) => {
-              const entry = student.areasLogros[area] || {
-                nota: 'A' as const,
-                descripcion: 'Alcanza los aprendizajes esperados del grado.',
-              };
-              return (
-                <tr key={area}>
-                  <td className="border border-black px-2 py-1.5 font-medium align-top">
-                    {area}
-                  </td>
-                  <td className="border border-black px-2 py-1.5 align-top">
-                    <span className="font-bold">{entry.nota}</span>
-                    {NOTA_LABELS[entry.nota] ? ` (${NOTA_LABELS[entry.nota].split(' - ')[1]})` : ''}
-                    {' — '}
-                    <span>{entry.descripcion}</span>
-                  </td>
-                </tr>
-              );
-            })}
+            {mapAreasToOfficialRows(student, config.areasSeleccionadas).map((row) => (
+              <tr key={row.label}>
+                <td className="border border-black px-2 py-1.5 font-medium align-top">
+                  {row.label}
+                </td>
+                <td className="border border-black px-2 py-1.5 align-top space-y-1">
+                  {row.contentLines.length > 0 ? (
+                    row.contentLines.map((line, idx) => (
+                      <div key={idx}>
+                        {line.prefix && <strong>{line.prefix}: </strong>}
+                        {line.nota && (
+                          <>
+                            <span className="font-bold">{line.nota}</span>
+                            {NOTA_LABELS[line.nota]
+                              ? ` (${NOTA_LABELS[line.nota].split(' - ')[1]})`
+                              : ''}
+                            {' — '}
+                          </>
+                        )}
+                        <span>{line.text}</span>
+                      </div>
+                    ))
+                  ) : (
+                    <span className="text-transparent select-none">&nbsp;</span>
+                  )}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
 
@@ -758,25 +768,34 @@ export const FichaPreview: React.FC<FichaPreviewProps> = ({
             </tr>
           </thead>
           <tbody>
-            {config.areasSeleccionadas.map((area) => {
-              const entry = student.areasLogros[area] || {
-                nota: 'A' as const,
-                descripcion: 'Alcanza los aprendizajes esperados del grado.',
-              };
-              return (
-                <tr key={area}>
-                  <td className="border border-black px-2 py-1.5 font-medium align-top">
-                    {area}
-                  </td>
-                  <td className="border border-black px-2 py-1.5 align-top">
-                    <span className="font-bold">{entry.nota}</span>
-                    {NOTA_LABELS[entry.nota] ? ` (${NOTA_LABELS[entry.nota].split(' - ')[1]})` : ''}
-                    {' — '}
-                    <span>{entry.descripcion}</span>
-                  </td>
-                </tr>
-              );
-            })}
+            {mapAreasToOfficialRows(student, config.areasSeleccionadas).map((row) => (
+              <tr key={row.label}>
+                <td className="border border-black px-2 py-1.5 font-medium align-top">
+                  {row.label}
+                </td>
+                <td className="border border-black px-2 py-1.5 align-top space-y-1">
+                  {row.contentLines.length > 0 ? (
+                    row.contentLines.map((line, idx) => (
+                      <div key={idx}>
+                        {line.prefix && <strong>{line.prefix}: </strong>}
+                        {line.nota && (
+                          <>
+                            <span className="font-bold">{line.nota}</span>
+                            {NOTA_LABELS[line.nota]
+                              ? ` (${NOTA_LABELS[line.nota].split(' - ')[1]})`
+                              : ''}
+                            {' — '}
+                          </>
+                        )}
+                        <span>{line.text}</span>
+                      </div>
+                    ))
+                  ) : (
+                    <span className="text-transparent select-none">&nbsp;</span>
+                  )}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
 

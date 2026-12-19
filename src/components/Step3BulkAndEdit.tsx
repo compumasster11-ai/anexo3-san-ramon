@@ -1,11 +1,15 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  FileDown,
   Loader2,
   PenLine,
+  Plus,
   Wand2,
   X,
 } from 'lucide-react';
@@ -29,6 +33,30 @@ import {
   getViveConMulti,
   viveConFromMulti,
 } from '../lib/templates';
+import {
+  APOYOS_GROUPS,
+  AREA_EJEMPLOS_CNEB,
+  ASISTENCIA_GROUPS,
+  BARRERAS_GROUPS,
+  COMPETENCIAS_POR_AREA,
+  COMPRENSION_LECTORA_DESC,
+  CONDUCTA_GROUPS,
+  DEBILIDADES_GROUPS,
+  FAMILIA_OBS_PHRASES,
+  FORTALEZAS_GROUPS,
+  JUSTIFICA_PHRASES,
+  PERFIL_META,
+  PUNTUALIDAD_GROUPS,
+  RECOMENDACIONES_GROUPS,
+  RELACION_GROUPS,
+  computeFichaCompleteness,
+  hasPhrase,
+  scoreToNivelLogro,
+  togglePhraseInText,
+  type PerfilSugerencia,
+  type PhraseGroup,
+} from '../lib/phraseBank';
+import { downloadWordDocument } from '../lib/exportDoc';
 
 interface Step3BulkAndEditProps {
   config: ClassroomConfig;
@@ -49,29 +77,200 @@ const PRESET_CARDS: Array<{
 }> = [
   {
     nota: 'AD',
-    title: 'Todos con logro destacado',
+    title: 'Logro destacado',
     subtitle: 'Conducta AD (18) · Asistencia siempre',
     tone: 'text-[#0369A1] border-[#BAE6FD] hover:border-[#0284C7] bg-white',
   },
   {
     nota: 'A',
-    title: 'Todos con logro esperado',
+    title: 'Logro esperado',
     subtitle: 'Conducta A (16) · Asistencia siempre',
     tone: 'text-emerald-800 border-emerald-200 hover:border-emerald-600 bg-white',
   },
   {
     nota: 'B',
-    title: 'Todos en proceso',
-    subtitle: 'Conducta A (14) · Acompañamiento focalizado',
+    title: 'En proceso',
+    subtitle: 'Conducta A (14) · Apoyo focalizado',
     tone: 'text-amber-800 border-amber-200 hover:border-amber-600 bg-white',
   },
   {
     nota: 'C',
-    title: 'Todos en inicio',
+    title: 'Requiere acompañamiento',
     subtitle: 'Conducta B (12) · Refuerzo escolar',
     tone: 'text-rose-800 border-rose-200 hover:border-rose-600 bg-white',
   },
 ];
+
+function PhraseChipsGrouped({
+  groups,
+  value,
+  onToggle,
+  collapsible = false,
+  defaultOpen = true,
+  toggleLabel = 'Mostrar frases sugeridas',
+}: {
+  groups: PhraseGroup[];
+  value: string;
+  onToggle: (phrase: string) => void;
+  collapsible?: boolean;
+  defaultOpen?: boolean;
+  toggleLabel?: string;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+
+  if (collapsible && !open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="inline-flex items-center gap-1 text-xs font-medium text-[#0369A1] hover:text-[#0C4A6E] cursor-pointer mt-1"
+      >
+        <ChevronDown className="w-3.5 h-3.5" />
+        {toggleLabel}
+      </button>
+    );
+  }
+
+  return (
+    <div className="mt-2 space-y-2.5 bg-sky-50/45 border border-sky-100 rounded-lg p-2.5">
+      {collapsible && (
+        <div className="flex justify-end -mb-1">
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+          >
+            <ChevronUp className="w-3 h-3" />
+            Ocultar frases
+          </button>
+        </div>
+      )}
+      {groups.map((grp) => (
+        <div key={grp.label}>
+          <div className="text-[11px] font-semibold text-[#0C4A6E] mb-1.5">{grp.label}</div>
+          <div className="flex flex-wrap gap-1.5">
+            {grp.phrases.map((phrase) => {
+              const selected = hasPhrase(value, phrase);
+              return (
+                <button
+                  key={phrase}
+                  type="button"
+                  onClick={() => onToggle(phrase)}
+                  className={`text-left text-[11.5px] leading-snug px-2.5 py-1 rounded-md border transition-colors cursor-pointer ${
+                    selected
+                      ? 'bg-[#0369A1] border-[#0369A1] text-white font-medium'
+                      : 'bg-white border-slate-200 text-slate-700 hover:border-[#0284C7] hover:bg-sky-50'
+                  }`}
+                >
+                  {phrase}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SimplePhraseChips({
+  phrases,
+  value,
+  onSelect,
+}: {
+  phrases: string[];
+  value: string;
+  onSelect: (phrase: string) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-1.5 mt-1.5">
+      {phrases.map((p) => {
+        const active = value.trim() === p.trim();
+        return (
+          <button
+            key={p}
+            type="button"
+            onClick={() => onSelect(active ? '' : p)}
+            className={`text-left text-[11px] leading-snug px-2 py-1 rounded-md border transition-colors cursor-pointer ${
+              active
+                ? 'bg-[#0369A1] border-[#0369A1] text-white font-medium'
+                : 'bg-white border-slate-200 text-slate-600 hover:border-[#0284C7] hover:bg-sky-50'
+            }`}
+          >
+            {p}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function CompetencyAdder({
+  label,
+  areas,
+  onAdd,
+}: {
+  label: string;
+  areas: string[];
+  onAdd: (line: string) => void;
+}) {
+  const [area, setArea] = useState(areas[0] || 'Matemática');
+  const [comp, setComp] = useState('');
+  const suggestions = COMPETENCIAS_POR_AREA[area] || [];
+
+  const handleAdd = () => {
+    const cleanArea = area.trim();
+    if (!cleanArea) return;
+    const text = comp.trim()
+      ? `${cleanArea} — ${comp.trim()}`
+      : `Refuerzo en el área de ${cleanArea}.`;
+    onAdd(text);
+    setComp('');
+  };
+
+  return (
+    <div className="mb-2.5 p-2.5 rounded-lg border border-sky-200 bg-sky-50/70 space-y-2">
+      <div className="text-[11px] font-semibold text-[#0C4A6E]">{label}</div>
+      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+        <select
+          value={area}
+          onChange={(e) => {
+            setArea(e.target.value);
+            setComp('');
+          }}
+          className="sm:col-span-4 h-8 px-2 text-xs bg-white border border-slate-300 rounded-md text-slate-800"
+        >
+          {areas.map((a) => (
+            <option key={a} value={a}>
+              {a}
+            </option>
+          ))}
+        </select>
+        <input
+          type="text"
+          list={`comp-list-${label.replace(/\s+/g, '')}`}
+          value={comp}
+          onChange={(e) => setComp(e.target.value)}
+          placeholder="Competencia (opcional)..."
+          className="sm:col-span-6 h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md text-slate-800"
+        />
+        <datalist id={`comp-list-${label.replace(/\s+/g, '')}`}>
+          {suggestions.map((c) => (
+            <option key={c} value={c} />
+          ))}
+        </datalist>
+        <button
+          type="button"
+          onClick={handleAdd}
+          className="sm:col-span-2 inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-md bg-[#0369A1] hover:bg-[#075985] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          Agregar
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
   config,
@@ -83,9 +282,21 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
   onBack,
   onNext,
 }) => {
-  const [viewMode, setViewMode] = useState<'tabla' | 'individual'>('tabla');
+  const [viewMode, setViewMode] = useState<'individual' | 'tabla'>('individual');
   const [modalProfile, setModalProfile] = useState<BulkProfilePayload | null>(null);
   const [bulkToast, setBulkToast] = useState<string | null>(null);
+
+  // Phrase-bank profile selector (not printed)
+  const [perfilSugerencia, setPerfilSugerencia] = useState<PerfilSugerencia>('A');
+  const [showOtherProfiles, setShowOtherProfiles] = useState(false);
+
+  // Section IV area filter (speeds up filling one area across students)
+  const [selectedAreaFilter, setSelectedAreaFilter] = useState<string>('ALL');
+  // Track which level examples tab is active per area card
+  const [areaExampleTab, setAreaExampleTab] = useState<Record<string, NivelLogro>>({});
+
+  // Single docx export state inside editor
+  const [downloadingSingle, setDownloadingSingle] = useState(false);
 
   // AI drafting state (for individual student)
   const [aiContext, setAiContext] = useState('');
@@ -95,6 +306,16 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
 
   const safeIndex = Math.min(Math.max(0, selectedStudentIndex), Math.max(0, students.length - 1));
   const currentStudent = students[safeIndex];
+
+  const completionStats = useMemo(() => {
+    const map = students.map((s) => computeFichaCompleteness(s));
+    const completeCount = map.filter((c) => c.isComplete).length;
+    return { map, completeCount };
+  }, [students]);
+
+  const currentComp = currentStudent
+    ? completionStats.map[safeIndex] || computeFichaCompleteness(currentStudent)
+    : { percent: 0, isComplete: false };
 
   const openBulkModal = (nota: NivelLogro) => {
     setModalProfile({ ...BULK_PROFILE_PRESETS[nota] });
@@ -146,6 +367,16 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
     });
   };
 
+  const handleDownloadCurrentWord = async () => {
+    if (!currentStudent || downloadingSingle) return;
+    setDownloadingSingle(true);
+    try {
+      await downloadWordDocument(config, [currentStudent], currentStudent.name.slice(0, 24));
+    } finally {
+      setDownloadingSingle(false);
+    }
+  };
+
   const handleAiDraft = async () => {
     if (!currentStudent) return;
     setAiLoading(true);
@@ -160,35 +391,17 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
           studentName: currentStudent.name,
           grado: config.grado,
           nivel: config.nivel,
-          notaGeneral: avgNota,
-          conducta: currentStudent.conductaNota,
-          areas: config.areasSeleccionadas,
-          contexto: aiContext,
+          notaPromedio: avgNota,
+          asistencia: currentStudent.asisteRegularmente,
+          contextoDocente: aiContext.trim(),
         }),
       });
       const data = await res.json();
-      if (!res.ok || !data.ok || !data.draft) {
-        throw new Error(data.error || 'No se pudo generar la redacción con IA.');
+      if (!res.ok || !data.ok) {
+        setAiError(data.error || 'No se pudo generar la redacción.');
+        return;
       }
-
       const d = data.draft;
-      const nextAreasLogros = { ...currentStudent.areasLogros };
-      if (Array.isArray(d.areasDescripciones)) {
-        for (const item of d.areasDescripciones) {
-          if (item && typeof item.area === 'string' && typeof item.descripcion === 'string') {
-            const matchedArea = config.areasSeleccionadas.find(
-              (a) => a.toLowerCase() === item.area.toLowerCase()
-            );
-            if (matchedArea) {
-              nextAreasLogros[matchedArea] = {
-                nota: nextAreasLogros[matchedArea]?.nota || avgNota,
-                descripcion: item.descripcion,
-              };
-            }
-          }
-        }
-      }
-
       onUpdateStudent(currentStudent.id, {
         fortalezas: d.fortalezas || currentStudent.fortalezas,
         debilidades: d.debilidades || currentStudent.debilidades,
@@ -197,25 +410,37 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
         barreraEducativa: d.barreraEducativa || currentStudent.barreraEducativa,
         apoyoRequerido: d.apoyoRequerido || currentStudent.apoyoRequerido,
         recomendaciones: d.recomendaciones || currentStudent.recomendaciones,
-        areasLogros: nextAreasLogros,
         personalizado: true,
       });
-      setAiSuccess('Redacción personalizada aplicada a la ficha de este estudiante.');
-      setAiContext('');
+      setAiSuccess('Redacción pedagógica actualizada. Puedes editar cualquier campo.');
       window.setTimeout(() => setAiSuccess(null), 4000);
-    } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'Error al conectar con el servicio de IA.');
+    } catch {
+      setAiError('Error de conexión con el servidor.');
     } finally {
       setAiLoading(false);
     }
   };
 
-  if (students.length === 0) {
+  const visibleAreas =
+    selectedAreaFilter === 'ALL'
+      ? config.areasSeleccionadas
+      : config.areasSeleccionadas.filter((a) => a === selectedAreaFilter);
+
+  const fortalezasGroups: PhraseGroup[] = showOtherProfiles
+    ? (['AD', 'A', 'B', 'C'] as PerfilSugerencia[]).flatMap((p) =>
+        FORTALEZAS_GROUPS[p].map((g) => ({
+          label: `${p} · ${g.label}`,
+          phrases: g.phrases,
+        }))
+      )
+    : FORTALEZAS_GROUPS[perfilSugerencia];
+
+  if (!students.length) {
     return (
       <section className="bg-white border border-[#BAE6FD] rounded-xl p-8 text-center">
-        <h2 className="text-lg font-bold text-[#0C4A6E]">Primero carga tu lista de estudiantes</h2>
+        <h2 className="text-lg font-bold text-[#0C4A6E]">Aún no hay estudiantes en la lista</h2>
         <p className="text-sm text-slate-600 mt-1">
-          Regresa al Paso 2 para pegar la relación del salón desde Excel o SIAGIE.
+          Primero pega tu lista desde Excel o SIAGIE en el Paso 2.
         </p>
         <button
           type="button"
@@ -223,433 +448,1085 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
           className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0369A1] text-white text-sm font-semibold cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          Ir al Paso 2
+          Volver a Estudiantes
         </button>
       </section>
     );
   }
 
   return (
-    <div className="space-y-6">
-      {/* One-click Bulk Fill Profiles */}
-      <section className="bg-white border border-[#BAE6FD] rounded-xl p-6 md:p-8">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 mb-5">
+    <div className="space-y-5">
+      {/* Bulk fill strip + view toggle */}
+      <section className="bg-white border border-[#BAE6FD] rounded-xl p-5 md:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
           <div>
-            <h2 className="text-xl font-bold text-[#0C4A6E] tracking-tight">
-              Llena todas las fichas de un solo clic
+            <h2 className="text-lg font-bold text-[#0C4A6E] tracking-tight">
+              Llenar fichas ({students.length} {students.length === 1 ? 'estudiante' : 'estudiantes'} · {completionStats.completeCount} completas)
             </h2>
-            <p className="text-sm text-slate-600 mt-1">
-              Elige el nivel de logro que tiene la mayoría de tu aula. Podrás revisar el texto antes de aplicarlo y luego ajustar solo las excepciones.
-            </p>
-          </div>
-          {bulkToast && (
-            <span className="text-sm font-medium text-emerald-700 shrink-0">{bulkToast}</span>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {PRESET_CARDS.map((preset) => (
-            <button
-              key={preset.nota}
-              type="button"
-              onClick={() => openBulkModal(preset.nota)}
-              className={`text-left p-4 rounded-xl border transition-colors cursor-pointer ${preset.tone}`}
-            >
-              <div className="font-display text-2xl font-bold tabular-nums">{preset.nota}</div>
-              <div className="text-sm font-semibold text-slate-900 mt-1">{preset.title}</div>
-              <div className="text-xs text-slate-600 mt-1">{preset.subtitle}</div>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* Switcher between Exceptions Table and Individual Ficha Editor */}
-      <section className="bg-white border border-[#BAE6FD] rounded-xl p-6 md:p-8">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-          <div>
-            <h2 className="text-lg font-bold text-[#0C4A6E] tracking-tight tabular-nums">
-              Editar excepciones ({students.length} estudiantes)
-            </h2>
-            <p className="text-sm text-slate-600 mt-0.5">
-              Cambia rápidamente en la tabla o abre la ficha individual para redactar detalles por área.
+            <p className="text-xs text-slate-600 mt-0.5">
+              Aplica una base masiva a todo el aula en 1 clic, o edita cada ficha tocando frases sugeridas.
             </p>
           </div>
           <div className="inline-flex p-1 bg-slate-100 rounded-lg border border-slate-200 self-start">
             <button
               type="button"
-              onClick={() => setViewMode('tabla')}
-              className={`px-3.5 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                viewMode === 'tabla'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Tabla rápida
-            </button>
-            <button
-              type="button"
               onClick={() => setViewMode('individual')}
-              className={`px-3.5 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                viewMode === 'individual'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+              className={`px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap ${
+                viewMode === 'individual' ? 'bg-[#0369A1] text-white' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               Ficha individual
             </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('tabla')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap ${
+                viewMode === 'tabla' ? 'bg-[#0369A1] text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Tabla rápida
+            </button>
           </div>
         </div>
 
-        {viewMode === 'tabla' ? (
-          <div className="overflow-x-auto border border-slate-200 rounded-lg">
-            <table className="w-full text-sm border-collapse min-w-[820px]">
-              <thead>
-                <tr className="bg-slate-50 text-slate-700 border-b border-slate-200">
-                  <th className="py-2.5 px-3 text-left font-semibold w-10">N.°</th>
-                  <th className="py-2.5 px-3 text-left font-semibold min-w-[210px]">
-                    Estudiante
-                  </th>
-                  <th className="py-2.5 px-2 text-left font-semibold w-28">Áreas</th>
-                  <th className="py-2.5 px-2 text-left font-semibold w-28">Conducta</th>
-                  <th className="py-2.5 px-2 text-left font-semibold w-36">Asistencia</th>
-                  <th className="py-2.5 px-2 text-left font-semibold w-44">Barrera / Apoyo</th>
-                  <th className="py-2.5 px-3 text-right font-semibold w-24">Detalle</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {students.map((s, idx) => {
-                  const avg = getAverageNota(s, config.areasSeleccionadas);
-                  return (
-                    <tr key={s.id} className="hover:bg-slate-50/70">
-                      <td className="py-2 px-3 font-mono text-xs text-slate-500 tabular-nums">
-                        {idx + 1}
-                      </td>
-                      <td className="py-2 px-3">
-                        <div className="font-medium text-slate-900 leading-tight">{s.name}</div>
-                        <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                          {s.edad ? `${s.edad} años` : 'Sin edad'}
-                          {s.personalizado && (
-                            <>
-                              <span className="mx-1.5" aria-hidden="true">·</span>
-                              <span className="text-[#0369A1] font-medium">Editado</span>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-2 px-2">
-                        <select
-                          aria-label={`Nivel general de ${s.name}`}
-                          value={avg}
-                          onChange={(e) =>
-                            handleSetAllAreasForStudent(s, e.target.value as NivelLogro)
-                          }
-                          className="w-full h-8 px-2 text-xs font-medium bg-white border border-slate-300 rounded-md focus:outline-none focus:border-[#0284C7]"
-                        >
-                          <option value="AD">AD (Destacado)</option>
-                          <option value="A">A (Esperado)</option>
-                          <option value="B">B (Proceso)</option>
-                          <option value="C">C (Inicio)</option>
-                        </select>
-                      </td>
-                      <td className="py-2 px-2">
-                        <div className="flex items-center gap-1">
-                          <select
-                            aria-label={`Conducta de ${s.name}`}
-                            value={s.conductaNota}
-                            onChange={(e) =>
-                              onUpdateStudent(s.id, {
-                                conductaNota: e.target.value as NivelLogro,
-                                personalizado: true,
-                              })
-                            }
-                            className="w-14 h-8 px-1.5 text-xs font-medium bg-white border border-slate-300 rounded-md"
-                          >
-                            <option value="AD">AD</option>
-                            <option value="A">A</option>
-                            <option value="B">B</option>
-                            <option value="C">C</option>
-                          </select>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            maxLength={2}
-                            aria-label={`Puntaje numérico de conducta de ${s.name}`}
-                            value={s.conductaPuntaje}
-                            onChange={(e) =>
-                              onUpdateStudent(s.id, {
-                                conductaPuntaje: e.target.value.replace(/[^\d]/g, ''),
-                                personalizado: true,
-                              })
-                            }
-                            placeholder="16"
-                            className="w-11 h-8 px-1.5 text-xs text-center tabular-nums bg-white border border-slate-300 rounded-md"
-                          />
-                        </div>
-                      </td>
-                      <td className="py-2 px-2">
-                        <select
-                          aria-label={`Asistencia de ${s.name}`}
-                          value={s.asisteRegularmente}
-                          onChange={(e) => {
-                            const val = e.target.value as FrecuenciaItem;
-                            onUpdateStudent(s.id, {
-                              asisteRegularmente: val,
-                              llegaPuntualmente: val,
-                              justificaFaltas: val,
-                              personalizado: true,
-                            });
-                          }}
-                          className="w-full h-8 px-2 text-xs bg-white border border-slate-300 rounded-md"
-                        >
-                          {FRECUENCIAS.map((f) => (
-                            <option key={f} value={f}>
-                              {f}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="py-2 px-2">
-                        <input
-                          type="text"
-                          value={s.barreraEducativa}
-                          onChange={(e) =>
-                            onUpdateStudent(s.id, {
-                              barreraEducativa: e.target.value,
-                              personalizado: true,
-                            })
-                          }
-                          className="w-full h-8 px-2 text-xs bg-white border border-slate-300 rounded-md"
-                        />
-                      </td>
-                      <td className="py-2 px-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onSelectStudentIndex(idx);
-                            setViewMode('individual');
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#0369A1] hover:bg-blue-50 rounded-md transition-colors cursor-pointer whitespace-nowrap"
-                        >
-                          <PenLine className="w-3.5 h-3.5" />
-                          Editar
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {PRESET_CARDS.map((card) => (
+            <button
+              key={card.nota}
+              type="button"
+              onClick={() => openBulkModal(card.nota)}
+              className={`text-left p-3 rounded-lg border transition-colors cursor-pointer ${card.tone}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-display text-lg font-bold">{card.nota}</span>
+                <span className="text-[11px] font-medium text-slate-500">Aplicar a todos</span>
+              </div>
+              <div className="text-xs font-semibold text-slate-900 mt-0.5">{card.title}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">{card.subtitle}</div>
+            </button>
+          ))}
+        </div>
+
+        {bulkToast && (
+          <div className="mt-3 px-4 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-900">
+            {bulkToast}
           </div>
-        ) : (
-          currentStudent && (
-            <div className="space-y-6">
-              {/* Student selector bar */}
-              <div className="flex flex-col sm:flex-row sm:items-center gap-3 pb-4 border-b border-slate-200">
+        )}
+      </section>
+
+      {/* Mode 1: Individual full guided editor matching the exact model */}
+      {viewMode === 'individual' && currentStudent && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Student list sidebar */}
+          <aside className="lg:col-span-3 bg-white border border-[#BAE6FD] rounded-xl overflow-hidden lg:sticky lg:top-4">
+            <div className="px-4 py-3 border-b border-sky-100 bg-sky-50/70">
+              <div className="text-xs font-bold text-[#0C4A6E] tabular-nums">
+                {students.length} {students.length === 1 ? 'estudiante' : 'estudiantes'} · {completionStats.completeCount} fichas completas
+              </div>
+            </div>
+            <ul className="max-h-[340px] lg:max-h-[68vh] overflow-y-auto divide-y divide-slate-100">
+              {students.map((s, idx) => {
+                const active = idx === safeIndex;
+                const comp = completionStats.map[idx];
+                return (
+                  <li key={s.id}>
+                    <button
+                      type="button"
+                      onClick={() => onSelectStudentIndex(idx)}
+                      className={`w-full text-left px-3.5 py-2.5 transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#E0F2FE] border-l-4 border-[#0284C7]'
+                          : 'hover:bg-slate-50 border-l-4 border-transparent'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`text-xs truncate ${
+                            active ? 'font-bold text-[#0C4A6E]' : 'font-medium text-slate-800'
+                          }`}
+                        >
+                          {idx + 1}. {s.name}
+                        </span>
+                        <span
+                          className={`text-[11px] font-semibold tabular-nums shrink-0 ${
+                            comp.isComplete ? 'text-emerald-700' : 'text-slate-500'
+                          }`}
+                        >
+                          {comp.percent}%
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 w-full bg-slate-200/80 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            comp.isComplete ? 'bg-emerald-500' : 'bg-[#0284C7]'
+                          }`}
+                          style={{ width: `${comp.percent}%` }}
+                        />
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </aside>
+
+          {/* Active student form */}
+          <section className="lg:col-span-9 bg-white border border-[#BAE6FD] rounded-xl overflow-hidden">
+            {/* Student header + completeness bar */}
+            <div className="px-5 py-4 border-b border-slate-200 bg-sky-50/40">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onSelectStudentIndex(Math.max(0, safeIndex - 1))}
+                      disabled={safeIndex === 0}
+                      className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer shrink-0"
+                      aria-label="Estudiante anterior"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <h3 className="text-base md:text-lg font-bold text-[#0C4A6E] truncate">
+                      {currentStudent.name}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSelectStudentIndex(Math.min(students.length - 1, safeIndex + 1))
+                      }
+                      disabled={safeIndex === students.length - 1}
+                      className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer shrink-0"
+                      aria-label="Siguiente estudiante"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-3 mt-2">
+                    <span className="text-xs font-semibold text-slate-700 tabular-nums whitespace-nowrap">
+                      Ficha completa al {currentComp.percent}%
+                    </span>
+                    <div className="flex-1 max-w-[260px] h-2 bg-slate-200 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          currentComp.isComplete ? 'bg-emerald-500' : 'bg-[#0284C7]'
+                        }`}
+                        style={{ width: `${currentComp.percent}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => onSelectStudentIndex(Math.max(0, safeIndex - 1))}
-                  disabled={safeIndex === 0}
-                  aria-label="Estudiante anterior"
-                  className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer shrink-0"
+                  disabled={downloadingSingle}
+                  onClick={() => void handleDownloadCurrentWord()}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0369A1] hover:bg-[#075985] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <select
-                  value={safeIndex}
-                  onChange={(e) => onSelectStudentIndex(Number(e.target.value))}
-                  className="flex-1 h-9 px-3 text-sm font-medium bg-white border border-slate-300 rounded-lg text-slate-900"
-                >
-                  {students.map((s, idx) => (
-                    <option key={s.id} value={idx}>
-                      {idx + 1}. {s.name}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onSelectStudentIndex(Math.min(students.length - 1, safeIndex + 1))
-                  }
-                  disabled={safeIndex === students.length - 1}
-                  aria-label="Siguiente estudiante"
-                  className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer shrink-0"
-                >
-                  <ChevronRight className="w-4 h-4" />
+                  <FileDown className="w-3.5 h-3.5" />
+                  {downloadingSingle ? 'Generando...' : 'Descargar esta ficha (Word)'}
                 </button>
               </div>
 
-              {/* AI Assistant panel for individualized drafting */}
-              <div className="bg-slate-50 border border-slate-200 rounded-lg p-4">
-                <div className="flex flex-col md:flex-row md:items-end gap-3">
-                  <div className="flex-1">
-                    <label
-                      htmlFor="ai-context-input"
-                      className="block text-sm font-semibold text-[#0C4A6E] mb-1"
-                    >
-                      Redacción asistida por IA (opcional)
-                    </label>
-                    <input
-                      id="ai-context-input"
-                      type="text"
-                      value={aiContext}
-                      onChange={(e) => setAiContext(e.target.value)}
-                      placeholder="Ej.: Muy participativo en arte, necesita reforzar lectura inferencial y puntualidad los lunes."
-                      className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0284C7]"
-                    />
-                  </div>
+              {/* Perfil para frases sugeridas */}
+              <div className="mt-4 pt-3 border-t border-sky-100">
+                <div className="text-xs font-semibold text-[#0C4A6E] mb-2">
+                  Perfil para las frases sugeridas{' '}
+                  <span className="font-normal text-slate-500">(no se imprime en la ficha)</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {PERFIL_META.map((p) => {
+                    const active = perfilSugerencia === p.key;
+                    return (
+                      <button
+                        key={p.key}
+                        type="button"
+                        onClick={() => setPerfilSugerencia(p.key)}
+                        className={`text-left px-3 py-2 rounded-lg border text-xs transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#0369A1] border-[#0369A1] text-white'
+                            : 'bg-white border-slate-200 text-slate-700 hover:border-[#0284C7]'
+                        }`}
+                      >
+                        <div className="font-semibold">{p.title}</div>
+                        <div className={`text-[10.5px] ${active ? 'text-sky-100' : 'text-slate-500'}`}>
+                          {p.shortDesc}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11.5px] text-slate-600 mt-2">
+                  Toca una frase para agregarla; tócala otra vez para quitarla. Súmale siempre un hecho real del estudiante para que cada ficha sea única.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-5 md:p-6 space-y-8">
+              {/* Optional Gemini AI drafting helper */}
+              <div className="p-4 rounded-lg bg-[#E0F2FE]/60 border border-[#BAE6FD]">
+                <div className="text-sm font-semibold text-[#0C4A6E] mb-1">
+                  Asistente opcional de redacción pedagógica
+                </div>
+                <p className="text-xs text-slate-700 mb-2.5">
+                  Escribe una nota breve sobre el estudiante y redactaremos sus fortalezas, necesidades, conducta, barreras, apoyos y recomendaciones.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={aiContext}
+                    onChange={(e) => setAiContext(e.target.value)}
+                    placeholder="Ej.: participa en exposiciones, pero requiere apoyo en comprensión inferencial..."
+                    className="flex-1 h-9 px-3 text-xs bg-white border border-slate-300 rounded-lg text-slate-900"
+                  />
                   <button
                     type="button"
-                    onClick={handleAiDraft}
                     disabled={aiLoading}
-                    className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#0369A1] hover:bg-[#075985] disabled:bg-slate-400 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    onClick={() => void handleAiDraft()}
+                    className="inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-lg bg-[#0369A1] hover:bg-[#075985] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    {aiLoading ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Wand2 className="w-4 h-4" />
-                    )}
+                    {aiLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />}
                     {aiLoading ? 'Redactando...' : 'Redactar ficha'}
                   </button>
                 </div>
-                {aiError && <p className="text-xs text-red-700 mt-2 font-medium">{aiError}</p>}
-                {aiSuccess && (
-                  <p className="text-xs text-emerald-700 mt-2 font-medium">{aiSuccess}</p>
-                )}
+                {aiError && <p className="text-xs text-red-700 mt-2">{aiError}</p>}
+                {aiSuccess && <p className="text-xs text-emerald-800 mt-2">{aiSuccess}</p>}
               </div>
 
-              {/* Section I & VI & V compact grid */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Vive con (una o más)
-                  </label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(['Madre', 'Padre', 'Otro familiar o cuidador'] as ViveConSingle[]).map(
-                      (option) => {
-                        const selectedList = getViveConMulti(currentStudent);
-                        const checked = selectedList.includes(option);
-                        const shortLbl =
-                          option === 'Otro familiar o cuidador' ? 'Otro familiar' : option;
-                        return (
-                          <button
-                            key={option}
-                            type="button"
-                            aria-pressed={checked}
-                            onClick={() => {
-                              const nextList = checked
-                                ? selectedList.filter((item) => item !== option)
-                                : [...selectedList, option];
-                              const safeList: ViveConSingle[] =
-                                nextList.length > 0 ? nextList : [option];
-                              onUpdateStudent(currentStudent.id, {
-                                viveConMulti: safeList,
-                                viveCon: viveConFromMulti(safeList),
-                                viveConObs: `Vive con: ${safeList.join(', ')}.`,
-                                personalizado: true,
-                              });
-                            }}
-                            className={`h-8 px-2.5 text-xs font-medium rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
-                              checked
-                                ? 'bg-[#0369A1] border-[#0369A1] text-white'
-                                : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
-                            }`}
-                          >
-                            {shortLbl}
-                          </button>
-                        );
+              {/* I. DATOS GENERALES */}
+              <div className="space-y-3">
+                <h4 className="text-sm font-bold text-[#0C4A6E] border-b border-slate-200 pb-1.5">
+                  I. Datos generales
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div className="md:col-span-2">
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Nombres y apellidos
+                    </label>
+                    <input
+                      type="text"
+                      value={currentStudent.name}
+                      onChange={(e) =>
+                        onUpdateStudent(currentStudent.id, { name: e.target.value, personalizado: true })
                       }
-                    )}
+                      className="w-full h-9 px-3 text-sm bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Edad</label>
+                    <input
+                      type="text"
+                      placeholder="Ej.: 14"
+                      value={currentStudent.edad}
+                      onChange={(e) =>
+                        onUpdateStudent(currentStudent.id, { edad: e.target.value, personalizado: true })
+                      }
+                      className="w-full h-9 px-3 text-sm bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Grado cursado
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={`${config.grado} “${config.seccion}” (se toma de Aula)`}
+                      className="w-full h-9 px-3 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Número de hermanos y lugar que ocupa
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ej.: 2 hermanos; es la mayor"
+                      value={currentStudent.hermanos}
+                      onChange={(e) =>
+                        onUpdateStudent(currentStudent.id, { hermanos: e.target.value, personalizado: true })
+                      }
+                      className="w-full h-9 px-3 text-sm bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Teléfono de contacto (PPFF)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ej.: 976 000 000"
+                      value={currentStudent.contacto}
+                      onChange={(e) =>
+                        onUpdateStudent(currentStudent.id, { contacto: e.target.value, personalizado: true })
+                      }
+                      className="w-full h-9 px-3 text-sm bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* II. ESTUDIANTE Y FAMILIA */}
+              <div className="space-y-4">
+                <h4 className="text-sm font-bold text-[#0C4A6E] border-b border-slate-200 pb-1.5">
+                  II. Estudiante y familia
+                </h4>
+
+                {/* Vive con (una o más) */}
+                <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/40">
+                  <div className="text-xs font-semibold text-slate-800 mb-2">
+                    El estudiante vive con (una o más)
+                  </div>
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {(['Madre', 'Padre', 'Otro familiar o cuidador'] as ViveConSingle[]).map((opt) => {
+                      const currentMulti = getViveConMulti(currentStudent);
+                      const checked = currentMulti.includes(opt);
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          aria-pressed={checked}
+                          onClick={() => {
+                            const next = checked
+                              ? currentMulti.length > 1
+                                ? currentMulti.filter((item) => item !== opt)
+                                : currentMulti
+                              : [...currentMulti, opt];
+                            onUpdateStudent(currentStudent.id, {
+                              viveConMulti: next,
+                              viveCon: viveConFromMulti(next),
+                              personalizado: true,
+                            });
+                          }}
+                          className={`px-3 py-1.5 text-xs font-medium rounded-lg border cursor-pointer ${
+                            checked
+                              ? 'bg-[#0369A1] border-[#0369A1] text-white'
+                              : 'bg-white border-slate-300 text-slate-700 hover:bg-sky-50'
+                          }`}
+                        >
+                          {checked ? `X  ${opt}` : opt}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    type="text"
+                    value={currentStudent.viveConObs}
+                    onChange={(e) =>
+                      onUpdateStudent(currentStudent.id, { viveConObs: e.target.value, personalizado: true })
+                    }
+                    placeholder="Observaciones: elige un ejemplo o escribe la tuya"
+                    className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-md"
+                  />
+                  <SimplePhraseChips
+                    phrases={FAMILIA_OBS_PHRASES.viveCon}
+                    value={currentStudent.viveConObs}
+                    onSelect={(p) =>
+                      onUpdateStudent(currentStudent.id, { viveConObs: p, personalizado: true })
+                    }
+                  />
+                </div>
+
+                {/* Participación familia */}
+                <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/40">
+                  <div className="text-xs font-semibold text-slate-800 mb-2">
+                    La familia participa de las actividades del aula / la escuela
+                  </div>
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {FRECUENCIAS.map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() =>
+                          onUpdateStudent(currentStudent.id, { participacionFamilia: f, personalizado: true })
+                        }
+                        className={`px-3 py-1.5 text-xs font-medium rounded-lg border cursor-pointer ${
+                          currentStudent.participacionFamilia === f
+                            ? 'bg-[#0369A1] border-[#0369A1] text-white'
+                            : 'bg-white border-slate-300 text-slate-700 hover:bg-sky-50'
+                        }`}
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    value={currentStudent.participacionObs}
+                    onChange={(e) =>
+                      onUpdateStudent(currentStudent.id, { participacionObs: e.target.value, personalizado: true })
+                    }
+                    placeholder="Observaciones: elige un ejemplo o escribe la tuya"
+                    className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-md"
+                  />
+                  <SimplePhraseChips
+                    phrases={FAMILIA_OBS_PHRASES.participacion}
+                    value={currentStudent.participacionObs}
+                    onSelect={(p) =>
+                      onUpdateStudent(currentStudent.id, { participacionObs: p, personalizado: true })
+                    }
+                  />
+                </div>
+
+                {/* Comunicación fluida */}
+                <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/40">
+                  <div className="text-xs font-semibold text-slate-800 mb-2">
+                    Existe una comunicación fluida entre el docente y la familia
+                  </div>
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {FRECUENCIAS.map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() =>
+                          onUpdateStudent(currentStudent.id, { comunicacionFamilia: f, personalizado: true })
+                        }
+                        className={`px-3 py-1.5 text-xs font-medium rounded-lg border cursor-pointer ${
+                          currentStudent.comunicacionFamilia === f
+                            ? 'bg-[#0369A1] border-[#0369A1] text-white'
+                            : 'bg-white border-slate-300 text-slate-700 hover:bg-sky-50'
+                        }`}
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    value={currentStudent.comunicacionObs}
+                    onChange={(e) =>
+                      onUpdateStudent(currentStudent.id, { comunicacionObs: e.target.value, personalizado: true })
+                    }
+                    placeholder="Observaciones: elige un ejemplo o escribe la tuya"
+                    className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-md"
+                  />
+                  <SimplePhraseChips
+                    phrases={FAMILIA_OBS_PHRASES.comunicacion}
+                    value={currentStudent.comunicacionObs}
+                    onSelect={(p) =>
+                      onUpdateStudent(currentStudent.id, { comunicacionObs: p, personalizado: true })
+                    }
+                  />
+                </div>
+
+                {/* Situación familiar */}
+                <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/40">
+                  <div className="text-xs font-semibold text-slate-800 mb-2">
+                    La situación familiar ha afectado el desenvolvimiento del estudiante en la escuela
+                  </div>
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {(
+                      [
+                        'Sí, en relación con sus aprendizajes y comportamiento',
+                        'Sí, en relación con su comportamiento',
+                        'No ha sido afectado',
+                      ] as SituacionAfectaOption[]
+                    ).map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() =>
+                          onUpdateStudent(currentStudent.id, { situacionAfecta: opt, personalizado: true })
+                        }
+                        className={`px-3 py-1.5 text-xs font-medium rounded-lg border cursor-pointer text-left ${
+                          currentStudent.situacionAfecta === opt ||
+                          (opt === 'Sí, en relación con sus aprendizajes y comportamiento' &&
+                            currentStudent.situacionAfecta === 'Sí, en relación con sus aprendizajes')
+                            ? 'bg-[#0369A1] border-[#0369A1] text-white'
+                            : 'bg-white border-slate-300 text-slate-700 hover:bg-sky-50'
+                        }`}
+                      >
+                        {opt}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    value={currentStudent.situacionAfectaObs}
+                    onChange={(e) =>
+                      onUpdateStudent(currentStudent.id, { situacionAfectaObs: e.target.value, personalizado: true })
+                    }
+                    placeholder="Observaciones: elige un ejemplo o escribe la tuya"
+                    className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-md"
+                  />
+                  <SimplePhraseChips
+                    phrases={FAMILIA_OBS_PHRASES.situacionAfecta}
+                    value={currentStudent.situacionAfectaObs}
+                    onSelect={(p) =>
+                      onUpdateStudent(currentStudent.id, { situacionAfectaObs: p, personalizado: true })
+                    }
+                  />
+                </div>
+
+                {/* Apoyo específico */}
+                <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/40">
+                  <div className="text-xs font-semibold text-slate-800 mb-2">
+                    La familia brinda apoyo específico en su aprendizaje y comportamiento
+                  </div>
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {FRECUENCIAS.map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() =>
+                          onUpdateStudent(currentStudent.id, { apoyoFamilia: f, personalizado: true })
+                        }
+                        className={`px-3 py-1.5 text-xs font-medium rounded-lg border cursor-pointer ${
+                          currentStudent.apoyoFamilia === f
+                            ? 'bg-[#0369A1] border-[#0369A1] text-white'
+                            : 'bg-white border-slate-300 text-slate-700 hover:bg-sky-50'
+                        }`}
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    value={currentStudent.apoyoFamiliaObs}
+                    onChange={(e) =>
+                      onUpdateStudent(currentStudent.id, { apoyoFamiliaObs: e.target.value, personalizado: true })
+                    }
+                    placeholder="Observaciones: elige un ejemplo o escribe la tuya"
+                    className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-md"
+                  />
+                  <SimplePhraseChips
+                    phrases={FAMILIA_OBS_PHRASES.apoyo}
+                    value={currentStudent.apoyoFamiliaObs}
+                    onSelect={(p) =>
+                      onUpdateStudent(currentStudent.id, { apoyoFamiliaObs: p, personalizado: true })
+                    }
+                  />
+                </div>
+              </div>
+
+              {/* III. ESTUDIANTE */}
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-1.5">
+                  <h4 className="text-sm font-bold text-[#0C4A6E]">III. Estudiante</h4>
+                  <button
+                    type="button"
+                    onClick={() => setShowOtherProfiles((v) => !v)}
+                    className="text-xs font-medium text-[#0369A1] hover:underline cursor-pointer"
+                  >
+                    {showOtherProfiles
+                      ? 'Ver solo frases del perfil elegido'
+                      : 'Ver frases de los otros perfiles'}
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-800 mb-1">
+                    Fortalezas, cualidades o intereses destacados
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={currentStudent.fortalezas}
+                    onChange={(e) =>
+                      onUpdateStudent(currentStudent.id, { fortalezas: e.target.value, personalizado: true })
+                    }
+                    placeholder="Escribe o toca las frases sugeridas abajo..."
+                    className="w-full p-2.5 text-sm bg-white border border-slate-300 rounded-lg"
+                  />
+                  <PhraseChipsGrouped
+                    groups={fortalezasGroups}
+                    value={currentStudent.fortalezas}
+                    onToggle={(phrase) =>
+                      onUpdateStudent(currentStudent.id, {
+                        fortalezas: togglePhraseInText(currentStudent.fortalezas, phrase),
+                        personalizado: true,
+                      })
+                    }
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-800 mb-1">
+                    Debilidades, limitaciones o necesidades (emocionales, físicas u otras)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={currentStudent.debilidades}
+                    onChange={(e) =>
+                      onUpdateStudent(currentStudent.id, { debilidades: e.target.value, personalizado: true })
+                    }
+                    placeholder="Escribe o toca las frases sugeridas abajo..."
+                    className="w-full p-2.5 text-sm bg-white border border-slate-300 rounded-lg"
+                  />
+                  <PhraseChipsGrouped
+                    groups={DEBILIDADES_GROUPS}
+                    value={currentStudent.debilidades}
+                    onToggle={(phrase) =>
+                      onUpdateStudent(currentStudent.id, {
+                        debilidades: togglePhraseInText(currentStudent.debilidades, phrase),
+                        personalizado: true,
+                      })
+                    }
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-800 mb-1">
+                    Relación con sus compañeros en el aula, los recreos y otras actividades
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={currentStudent.relacionCompaneros}
+                    onChange={(e) =>
+                      onUpdateStudent(currentStudent.id, {
+                        relacionCompaneros: e.target.value,
+                        personalizado: true,
+                      })
+                    }
+                    placeholder="Escribe o toca las frases sugeridas abajo..."
+                    className="w-full p-2.5 text-sm bg-white border border-slate-300 rounded-lg"
+                  />
+                  <PhraseChipsGrouped
+                    groups={RELACION_GROUPS}
+                    value={currentStudent.relacionCompaneros}
+                    onToggle={(phrase) =>
+                      onUpdateStudent(currentStudent.id, {
+                        relacionCompaneros: togglePhraseInText(
+                          currentStudent.relacionCompaneros,
+                          phrase
+                        ),
+                        personalizado: true,
+                      })
+                    }
+                  />
+                </div>
+              </div>
+
+              {/* IV. ESTUDIANTE Y APRENDIZAJE */}
+              <div className="space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-slate-200 pb-2">
+                  <div>
+                    <h4 className="text-sm font-bold text-[#0C4A6E]">IV. Estudiante y aprendizaje</h4>
+                    <p className="text-[11.5px] text-slate-600 mt-0.5">
+                      Equivalencia referencial: <strong>18–20 AD</strong>, <strong>14–17 A</strong>,{' '}
+                      <strong>11–13 B</strong>, <strong>0–10 C</strong>. En el Word y ZIP oficial: Ciencias Sociales y DPCC van en <strong>Personal Social</strong>; Educación Religiosa y EPT van en <strong>Otras</strong>.
+                    </p>
+                  </div>
+                  <div className="shrink-0">
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      ¿Qué área quieres ver y llenar?
+                    </label>
+                    <select
+                      value={selectedAreaFilter}
+                      onChange={(e) => setSelectedAreaFilter(e.target.value)}
+                      className="h-9 px-2.5 text-xs font-medium bg-white border border-slate-300 rounded-lg text-slate-800"
+                    >
+                      <option value="ALL">Todas las áreas ({config.areasSeleccionadas.length})</option>
+                      {config.areasSeleccionadas.map((a) => (
+                        <option key={a} value={a}>
+                          {a}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Areas list */}
+                <div className="space-y-3">
+                  {visibleAreas.map((area) => {
+                    const entry = currentStudent.areasLogros[area] || {
+                      nota: 'A' as NivelLogro,
+                      descripcion: '',
+                    };
+                    const activeExampleLevel = areaExampleTab[area] || entry.nota;
+                    const examples = AREA_EJEMPLOS_CNEB[area]?.[activeExampleLevel] || [];
+
+                    return (
+                      <div key={area} className="p-3.5 rounded-lg border border-slate-200 bg-white">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                          <span className="text-xs font-bold text-[#0C4A6E]">{area}</span>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="number"
+                              min={0}
+                              max={20}
+                              placeholder="0–20"
+                              title="Escribe una nota de 0 a 20 para convertirla a AD/A/B/C"
+                              onChange={(e) => {
+                                const converted = scoreToNivelLogro(e.target.value);
+                                if (converted) {
+                                  handleUpdateSingleArea(currentStudent, area, { nota: converted });
+                                  setAreaExampleTab((prev) => ({ ...prev, [area]: converted }));
+                                }
+                              }}
+                              className="w-16 h-8 px-2 text-xs text-center border border-slate-300 rounded-md tabular-nums"
+                            />
+                            <div className="inline-flex rounded-md border border-slate-300 overflow-hidden">
+                              {(['AD', 'A', 'B', 'C'] as NivelLogro[]).map((lvl) => (
+                                <button
+                                  key={lvl}
+                                  type="button"
+                                  onClick={() => {
+                                    handleUpdateSingleArea(currentStudent, area, { nota: lvl });
+                                    setAreaExampleTab((prev) => ({ ...prev, [area]: lvl }));
+                                  }}
+                                  className={`px-2.5 h-8 text-xs font-bold cursor-pointer ${
+                                    entry.nota === lvl
+                                      ? 'bg-[#0369A1] text-white'
+                                      : 'bg-white text-slate-600 hover:bg-sky-50'
+                                  }`}
+                                >
+                                  {lvl}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+
+                        <textarea
+                          rows={2}
+                          value={entry.descripcion}
+                          onChange={(e) =>
+                            handleUpdateSingleArea(currentStudent, area, {
+                              descripcion: e.target.value,
+                            })
+                          }
+                          placeholder={
+                            area === 'Otras'
+                              ? 'Área adicional (opcional): p. ej. Castellano como segunda lengua, y su logro'
+                              : 'Descripción breve del logro...'
+                          }
+                          className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md"
+                        />
+
+                        {examples.length > 0 && (
+                          <div className="mt-2">
+                            <div className="flex items-center gap-2 mb-1">
+                              <span className="text-[11px] font-medium text-slate-500">
+                                Ejemplos para el nivel:
+                              </span>
+                              {(['AD', 'A', 'B', 'C'] as NivelLogro[]).map((lvl) => (
+                                <button
+                                  key={lvl}
+                                  type="button"
+                                  onClick={() =>
+                                    setAreaExampleTab((prev) => ({ ...prev, [area]: lvl }))
+                                  }
+                                  className={`text-[11px] px-1.5 py-0.5 rounded font-semibold cursor-pointer ${
+                                    activeExampleLevel === lvl
+                                      ? 'bg-sky-100 text-[#0C4A6E]'
+                                      : 'text-slate-400 hover:text-slate-700'
+                                  }`}
+                                >
+                                  {lvl}
+                                </button>
+                              ))}
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {examples.map((ex) => {
+                                const selected = hasPhrase(entry.descripcion, ex);
+                                return (
+                                  <button
+                                    key={ex}
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateSingleArea(currentStudent, area, {
+                                        descripcion: togglePhraseInText(entry.descripcion, ex),
+                                      })
+                                    }
+                                    className={`text-left text-[11px] leading-snug px-2 py-1 rounded-md border cursor-pointer ${
+                                      selected
+                                        ? 'bg-[#0369A1] border-[#0369A1] text-white'
+                                        : 'bg-sky-50/50 border-sky-100 text-slate-700 hover:border-[#0284C7]'
+                                    }`}
+                                  >
+                                    {ex}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Nivel de comprensión lectora */}
+                <div className="p-3.5 rounded-lg border border-sky-200 bg-sky-50/60">
+                  <div className="text-xs font-bold text-[#0C4A6E] mb-1">
+                    Nivel de comprensión lectora{' '}
+                    <span className="font-normal text-slate-600">
+                      (se agrega al área de Comunicación en la ficha descargada)
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2 my-2">
+                    {COMPRENSION_OPTIONS.map((opt: ComprensionLectoraOption) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() =>
+                          onUpdateStudent(currentStudent.id, {
+                            comprensionLectora: opt,
+                            personalizado: true,
+                          })
+                        }
+                        className={`px-3 py-1.5 text-xs font-semibold rounded-lg border cursor-pointer ${
+                          currentStudent.comprensionLectora === opt
+                            ? 'bg-[#0369A1] border-[#0369A1] text-white'
+                            : 'bg-white border-slate-300 text-slate-700 hover:bg-sky-50'
+                        }`}
+                      >
+                        {opt === 'Logrado'
+                          ? 'Logrado (Nivel crítico)'
+                          : opt === 'En proceso'
+                          ? 'En proceso (Nivel inferencial)'
+                          : 'En inicio (Nivel literal)'}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[11.5px] text-slate-700 leading-relaxed">
+                    {COMPRENSION_LECTORA_DESC[currentStudent.comprensionLectora]}
+                  </p>
+                  <p className="text-[10.5px] text-slate-500 mt-1">
+                    Literal = obtiene información del texto · Inferencial = infiere e interpreta · Crítico = reflexiona y evalúa.
+                  </p>
+                </div>
+              </div>
+
+              {/* V. ASISTENCIA Y PUNTUALIDAD */}
+              <div className="space-y-4">
+                <h4 className="text-sm font-bold text-[#0C4A6E] border-b border-slate-200 pb-1.5">
+                  V. Asistencia y puntualidad
+                </h4>
+
+                {/* Regularidad */}
+                <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/40">
+                  <div className="text-xs font-semibold text-slate-800 mb-2">
+                    Asiste a la escuela regularmente
+                  </div>
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {FRECUENCIAS.map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() =>
+                          onUpdateStudent(currentStudent.id, { asisteRegularmente: f, personalizado: true })
+                        }
+                        className={`px-3 py-1.5 text-xs font-medium rounded-lg border cursor-pointer ${
+                          currentStudent.asisteRegularmente === f
+                            ? 'bg-[#0369A1] border-[#0369A1] text-white'
+                            : 'bg-white border-slate-300 text-slate-700'
+                        }`}
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={currentStudent.asisteObs}
+                    onChange={(e) =>
+                      onUpdateStudent(currentStudent.id, { asisteObs: e.target.value, personalizado: true })
+                    }
+                    placeholder="Describa brevemente"
+                    className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md"
+                  />
+                  <PhraseChipsGrouped
+                    groups={ASISTENCIA_GROUPS}
+                    value={currentStudent.asisteObs}
+                    onToggle={(p) =>
+                      onUpdateStudent(currentStudent.id, {
+                        asisteObs: togglePhraseInText(currentStudent.asisteObs, p),
+                        personalizado: true,
+                      })
+                    }
+                    collapsible
+                    defaultOpen={false}
+                    toggleLabel="Ver frases de asistencia (regular, rural, urbana)"
+                  />
+                </div>
+
+                {/* Puntualidad */}
+                <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/40">
+                  <div className="text-xs font-semibold text-slate-800 mb-2">
+                    Llega a la escuela puntualmente
+                  </div>
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {FRECUENCIAS.map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() =>
+                          onUpdateStudent(currentStudent.id, { llegaPuntualmente: f, personalizado: true })
+                        }
+                        className={`px-3 py-1.5 text-xs font-medium rounded-lg border cursor-pointer ${
+                          currentStudent.llegaPuntualmente === f
+                            ? 'bg-[#0369A1] border-[#0369A1] text-white'
+                            : 'bg-white border-slate-300 text-slate-700'
+                        }`}
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={currentStudent.puntualObs}
+                    onChange={(e) =>
+                      onUpdateStudent(currentStudent.id, { puntualObs: e.target.value, personalizado: true })
+                    }
+                    placeholder="Describa brevemente"
+                    className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md"
+                  />
+                  <PhraseChipsGrouped
+                    groups={PUNTUALIDAD_GROUPS}
+                    value={currentStudent.puntualObs}
+                    onToggle={(p) =>
+                      onUpdateStudent(currentStudent.id, {
+                        puntualObs: togglePhraseInText(currentStudent.puntualObs, p),
+                        personalizado: true,
+                      })
+                    }
+                    collapsible
+                    defaultOpen={false}
+                    toggleLabel="Ver frases de puntualidad (tardanzas, rural, urbana)"
+                  />
+                </div>
+
+                {/* Justificación */}
+                <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/40">
+                  <div className="text-xs font-semibold text-slate-800 mb-2">
+                    Cuando falta o llega tarde, justifica su tardanza o inasistencias
+                  </div>
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {FRECUENCIAS.map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() =>
+                          onUpdateStudent(currentStudent.id, { justificaFaltas: f, personalizado: true })
+                        }
+                        className={`px-3 py-1.5 text-xs font-medium rounded-lg border cursor-pointer ${
+                          currentStudent.justificaFaltas === f
+                            ? 'bg-[#0369A1] border-[#0369A1] text-white'
+                            : 'bg-white border-slate-300 text-slate-700'
+                        }`}
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    value={currentStudent.justificaObs}
+                    onChange={(e) =>
+                      onUpdateStudent(currentStudent.id, { justificaObs: e.target.value, personalizado: true })
+                    }
+                    placeholder="Describa brevemente"
+                    className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-md"
+                  />
+                  <SimplePhraseChips
+                    phrases={JUSTIFICA_PHRASES}
+                    value={currentStudent.justificaObs}
+                    onSelect={(p) =>
+                      onUpdateStudent(currentStudent.id, { justificaObs: p, personalizado: true })
+                    }
+                  />
+                </div>
+              </div>
+
+              {/* VI. NOTA DE CONDUCTA */}
+              <div className="space-y-3">
+                <h4 className="text-sm font-bold text-[#0C4A6E] border-b border-slate-200 pb-1.5">
+                  VI. Nota de conducta
+                </h4>
+                <div className="flex flex-wrap items-center gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Nota obtenida (0 a 20)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={20}
+                      value={currentStudent.conductaPuntaje}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const lvl = scoreToNivelLogro(val);
+                        onUpdateStudent(currentStudent.id, {
+                          conductaPuntaje: val,
+                          ...(lvl ? { conductaNota: lvl } : {}),
+                          personalizado: true,
+                        });
+                      }}
+                      className="w-24 h-9 px-3 text-sm font-semibold bg-white border border-slate-300 rounded-lg tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Equivalencia
+                    </label>
+                    <div className="inline-flex rounded-lg border border-slate-300 overflow-hidden">
+                      {(['AD', 'A', 'B', 'C'] as NivelLogro[]).map((lvl) => (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() =>
+                            onUpdateStudent(currentStudent.id, {
+                              conductaNota: lvl,
+                              personalizado: true,
+                            })
+                          }
+                          className={`px-3 h-9 text-xs font-bold cursor-pointer ${
+                            currentStudent.conductaNota === lvl
+                              ? 'bg-[#0369A1] text-white'
+                              : 'bg-white text-slate-600 hover:bg-sky-50'
+                          }`}
+                        >
+                          {lvl}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Situación familiar afecta
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Descripción
                   </label>
-                  <select
-                    value={currentStudent.situacionAfecta}
+                  <textarea
+                    rows={3}
+                    value={currentStudent.conductaDescripcion}
                     onChange={(e) =>
                       onUpdateStudent(currentStudent.id, {
-                        situacionAfecta: e.target.value as SituacionAfectaOption,
+                        conductaDescripcion: e.target.value,
                         personalizado: true,
                       })
                     }
-                    className="w-full h-9 px-2.5 text-sm bg-white border border-slate-300 rounded-lg"
-                  >
-                    <option value="No ha sido afectado">No ha sido afectado</option>
-                    <option value="Sí, en relación con su comportamiento">
-                      Sí, en su comportamiento
-                    </option>
-                    <option value="Sí, en relación con sus aprendizajes">
-                      Sí, en sus aprendizajes
-                    </option>
-                    <option value="Sí, en relación con sus aprendizajes y comportamiento">
-                      Sí, en aprendizajes y comportamiento
-                    </option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Comprensión lectora
-                  </label>
-                  <select
-                    value={currentStudent.comprensionLectora}
-                    onChange={(e) =>
+                    className="w-full p-2.5 text-sm bg-white border border-slate-300 rounded-lg"
+                  />
+                  <PhraseChipsGrouped
+                    groups={CONDUCTA_GROUPS}
+                    value={currentStudent.conductaDescripcion}
+                    onToggle={(p) =>
                       onUpdateStudent(currentStudent.id, {
-                        comprensionLectora: e.target.value as ComprensionLectoraOption,
+                        conductaDescripcion: togglePhraseInText(
+                          currentStudent.conductaDescripcion,
+                          p
+                        ),
                         personalizado: true,
                       })
                     }
-                    className="w-full h-9 px-2.5 text-sm bg-white border border-slate-300 rounded-lg"
-                  >
-                    {COMPRENSION_OPTIONS.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
               </div>
 
-              {/* Textareas for Sections III, VII, VIII */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* VII. BARRERAS Y APOYOS EDUCATIVOS */}
+              <div className="space-y-5">
+                <h4 className="text-sm font-bold text-[#0C4A6E] border-b border-slate-200 pb-1.5">
+                  VII. Barreras y apoyos educativos
+                </h4>
+
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    III. Fortalezas, cualidades o intereses
+                  <label className="block text-xs font-semibold text-slate-800 mb-1">
+                    Barrera educativa que enfrenta el estudiante
                   </label>
                   <textarea
-                    rows={4}
-                    value={currentStudent.fortalezas}
-                    onChange={(e) =>
-                      onUpdateStudent(currentStudent.id, {
-                        fortalezas: e.target.value,
-                        personalizado: true,
-                      })
-                    }
-                    className="w-full p-2.5 text-sm bg-white border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    III. Debilidades, limitaciones o necesidades
-                  </label>
-                  <textarea
-                    rows={4}
-                    value={currentStudent.debilidades}
-                    onChange={(e) =>
-                      onUpdateStudent(currentStudent.id, {
-                        debilidades: e.target.value,
-                        personalizado: true,
-                      })
-                    }
-                    className="w-full p-2.5 text-sm bg-white border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    VII. Barrera educativa que enfrenta
-                  </label>
-                  <input
-                    type="text"
+                    rows={3}
                     value={currentStudent.barreraEducativa}
                     onChange={(e) =>
                       onUpdateStudent(currentStudent.id, {
@@ -657,15 +1534,39 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                         personalizado: true,
                       })
                     }
-                    className="w-full h-9 px-2.5 text-sm bg-white border border-slate-300 rounded-lg"
+                    className="w-full p-2.5 text-sm bg-white border border-slate-300 rounded-lg"
+                  />
+                  <PhraseChipsGrouped
+                    groups={BARRERAS_GROUPS}
+                    value={currentStudent.barreraEducativa}
+                    onToggle={(p) =>
+                      onUpdateStudent(currentStudent.id, {
+                        barreraEducativa: togglePhraseInText(currentStudent.barreraEducativa, p),
+                        personalizado: true,
+                      })
+                    }
+                    collapsible
+                    defaultOpen={false}
+                    toggleLabel="Ver catálogo completo de barreras (conectividad, rural, amazónica, urbana, accesibilidad...)"
                   />
                 </div>
+
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    VII. Apoyo educativo que requiere
+                  <label className="block text-xs font-semibold text-slate-800 mb-1">
+                    Apoyo educativo que requiere el estudiante
                   </label>
-                  <input
-                    type="text"
+                  <CompetencyAdder
+                    label="Refuerzo por área y competencia (Currículo Nacional)"
+                    areas={config.areasSeleccionadas}
+                    onAdd={(line) =>
+                      onUpdateStudent(currentStudent.id, {
+                        apoyoRequerido: togglePhraseInText(currentStudent.apoyoRequerido, line),
+                        personalizado: true,
+                      })
+                    }
+                  />
+                  <textarea
+                    rows={3}
                     value={currentStudent.apoyoRequerido}
                     onChange={(e) =>
                       onUpdateStudent(currentStudent.id, {
@@ -673,15 +1574,39 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                         personalizado: true,
                       })
                     }
-                    className="w-full h-9 px-2.5 text-sm bg-white border border-slate-300 rounded-lg"
+                    className="w-full p-2.5 text-sm bg-white border border-slate-300 rounded-lg"
+                  />
+                  <PhraseChipsGrouped
+                    groups={APOYOS_GROUPS}
+                    value={currentStudent.apoyoRequerido}
+                    onToggle={(p) =>
+                      onUpdateStudent(currentStudent.id, {
+                        apoyoRequerido: togglePhraseInText(currentStudent.apoyoRequerido, p),
+                        personalizado: true,
+                      })
+                    }
+                    collapsible
+                    defaultOpen={false}
+                    toggleLabel="Ver catálogo completo de apoyos (pedagógicos, socioemocionales, familia, inclusión...)"
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {/* VIII. RECOMENDACIONES PARA EL NUEVO GRADO */}
+              <div className="space-y-3">
+                <h4 className="text-sm font-bold text-[#0C4A6E] border-b border-slate-200 pb-1.5">
                   VIII. Recomendaciones para el nuevo grado
-                </label>
+                </h4>
+                <CompetencyAdder
+                  label="Recomendación por área y competencia (Currículo Nacional)"
+                  areas={config.areasSeleccionadas}
+                  onAdd={(line) =>
+                    onUpdateStudent(currentStudent.id, {
+                      recomendaciones: togglePhraseInText(currentStudent.recomendaciones, line),
+                      personalizado: true,
+                    })
+                  }
+                />
                 <textarea
                   rows={3}
                   value={currentStudent.recomendaciones}
@@ -693,81 +1618,181 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                   }
                   className="w-full p-2.5 text-sm bg-white border border-slate-300 rounded-lg"
                 />
-              </div>
-
-              {/* Section IV per area */}
-              <div>
-                <h3 className="text-sm font-bold text-[#0C4A6E] mb-2.5">
-                  IV. Logros por área curricular
-                </h3>
-                <div className="space-y-2.5">
-                  {config.areasSeleccionadas.map((area) => {
-                    const entry = currentStudent.areasLogros[area] || {
-                      nota: 'A' as NivelLogro,
-                      descripcion: getAreaDefaultDescription(area, 'A'),
-                    };
-                    return (
-                      <div
-                        key={area}
-                        className="flex flex-col md:flex-row md:items-start gap-2.5 p-3 border border-slate-200 rounded-lg"
-                      >
-                        <div className="md:w-52 shrink-0">
-                          <div className="text-sm font-semibold text-slate-900">{area}</div>
-                          <select
-                            value={entry.nota}
-                            onChange={(e) =>
-                              handleUpdateSingleArea(currentStudent, area, {
-                                nota: e.target.value as NivelLogro,
-                              })
-                            }
-                            className="mt-1.5 w-full h-8 px-2 text-xs font-medium bg-white border border-slate-300 rounded-md"
-                          >
-                            <option value="AD">AD - Logro destacado</option>
-                            <option value="A">A - Logro esperado</option>
-                            <option value="B">B - En proceso</option>
-                            <option value="C">C - En inicio</option>
-                          </select>
-                        </div>
-                        <textarea
-                          rows={2}
-                          value={entry.descripcion}
-                          onChange={(e) =>
-                            handleUpdateSingleArea(currentStudent, area, {
-                              descripcion: e.target.value,
-                            })
-                          }
-                          className="flex-1 p-2 text-sm bg-white border border-slate-300 rounded-lg"
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
+                <PhraseChipsGrouped
+                  groups={RECOMENDACIONES_GROUPS}
+                  value={currentStudent.recomendaciones}
+                  onToggle={(p) =>
+                    onUpdateStudent(currentStudent.id, {
+                      recomendaciones: togglePhraseInText(currentStudent.recomendaciones, p),
+                      personalizado: true,
+                    })
+                  }
+                  collapsible
+                  defaultOpen={false}
+                  toggleLabel="Ver frases de recomendaciones (general, aprendizaje, socioemocional, familia, inclusión...)"
+                />
               </div>
             </div>
-          )
-        )}
 
-        <div className="mt-7 pt-5 border-t border-slate-100 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Atrás
-          </button>
-          <button
-            type="button"
-            onClick={onNext}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0369A1] hover:bg-[#075985] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
-          >
-            Revisar y descargar
-            <ArrowRight className="w-4 h-4" />
-          </button>
+            {/* Bottom individual action bar matching the model */}
+            <div className="px-5 py-4 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-slate-600">
+                El Word y el ZIP siempre incluyen la ficha completa con todas las áreas.
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  disabled={downloadingSingle}
+                  onClick={() => void handleDownloadCurrentWord()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white border border-[#0284C7] text-[#0369A1] hover:bg-sky-50 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                >
+                  <FileDown className="w-3.5 h-3.5" />
+                  Descargar esta ficha (Word)
+                </button>
+                {safeIndex < students.length - 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => onSelectStudentIndex(safeIndex + 1)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0369A1] hover:bg-[#075985] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                  >
+                    Siguiente estudiante
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onNext}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0369A1] hover:bg-[#075985] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                  >
+                    Descargar todo / ZIP
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
         </div>
-      </section>
+      )}
 
-      {/* Bulk confirmation modal (mirrors video's clean preview before applying) */}
+      {/* Mode 2: Quick classroom table view */}
+      {viewMode === 'tabla' && (
+        <section className="bg-white border border-[#BAE6FD] rounded-xl overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-sky-50 border-b border-sky-100 text-xs font-semibold text-[#0C4A6E]">
+                  <th className="py-3 px-4 w-12">N.°</th>
+                  <th className="py-3 px-4">Estudiante</th>
+                  <th className="py-3 px-3 w-20 text-center">Avance</th>
+                  <th className="py-3 px-3 w-36">Nivel general</th>
+                  <th className="py-3 px-3 w-28">Conducta</th>
+                  <th className="py-3 px-3 w-40">Asistencia</th>
+                  <th className="py-3 px-4 w-28 text-right">Editar</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-sm">
+                {students.map((s, idx) => {
+                  const avg = getAverageNota(s, config.areasSeleccionadas);
+                  const comp = completionStats.map[idx];
+                  return (
+                    <tr key={s.id} className="hover:bg-slate-50/70">
+                      <td className="py-2.5 px-4 text-xs text-slate-500 tabular-nums">{idx + 1}</td>
+                      <td className="py-2.5 px-4 font-medium text-slate-900">{s.name}</td>
+                      <td className="py-2.5 px-3 text-center text-xs font-semibold tabular-nums">
+                        <span className={comp.isComplete ? 'text-emerald-700' : 'text-[#0369A1]'}>
+                          {comp.percent}%
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <select
+                          value={avg}
+                          onChange={(e) =>
+                            handleSetAllAreasForStudent(s, e.target.value as NivelLogro)
+                          }
+                          className="h-8 px-2 text-xs font-semibold bg-white border border-slate-300 rounded-md"
+                        >
+                          <option value="AD">AD</option>
+                          <option value="A">A</option>
+                          <option value="B">B</option>
+                          <option value="C">C</option>
+                        </select>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <input
+                          type="number"
+                          min={0}
+                          max={20}
+                          value={s.conductaPuntaje}
+                          onChange={(e) => {
+                            const lvl = scoreToNivelLogro(e.target.value);
+                            onUpdateStudent(s.id, {
+                              conductaPuntaje: e.target.value,
+                              ...(lvl ? { conductaNota: lvl } : {}),
+                              personalizado: true,
+                            });
+                          }}
+                          className="w-16 h-8 px-2 text-xs border border-slate-300 rounded-md tabular-nums"
+                        />
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <select
+                          value={s.asisteRegularmente}
+                          onChange={(e) =>
+                            onUpdateStudent(s.id, {
+                              asisteRegularmente: e.target.value as FrecuenciaItem,
+                              personalizado: true,
+                            })
+                          }
+                          className="h-8 px-2 text-xs bg-white border border-slate-300 rounded-md"
+                        >
+                          {FRECUENCIAS.map((f) => (
+                            <option key={f} value={f}>
+                              {f}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="py-2.5 px-4 text-right">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectStudentIndex(idx);
+                            setViewMode('individual');
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-[#0369A1] hover:bg-sky-50 rounded-md cursor-pointer"
+                        >
+                          <PenLine className="w-3.5 h-3.5" />
+                          Abrir
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="px-5 py-4 border-t border-slate-100 flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-medium cursor-pointer hover:bg-slate-50"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Estudiantes
+            </button>
+            <button
+              type="button"
+              onClick={onNext}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0369A1] hover:bg-[#075985] text-white text-sm font-semibold cursor-pointer"
+            >
+              Continuar a Descargar
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Bulk apply confirmation modal */}
       {modalProfile && (
         <div
           role="dialog"
@@ -778,47 +1803,46 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
           <div className="w-full max-w-lg bg-white rounded-xl border border-slate-200 shadow-xl overflow-hidden">
             <div className="flex items-start justify-between gap-4 p-5 border-b border-slate-200">
               <div>
-                <h3 id="bulk-modal-title" className="text-lg font-bold text-[#0C4A6E]">
-                  Llenar todas las fichas con {modalProfile.nota}
+                <h3 id="bulk-modal-title" className="text-base font-bold text-[#0C4A6E]">
+                  Aplicar perfil {NOTA_LABELS[modalProfile.nota]} a {students.length} estudiantes
                 </h3>
-                <p className="text-sm text-slate-600 mt-0.5 tabular-nums">
-                  Se aplicará a los {students.length} estudiantes. Después podrás ajustar solo a quienes necesiten cambios.
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Reemplazará los valores base del aula. Luego podrás personalizar a cada estudiante con las frases sugeridas.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setModalProfile(null)}
+                className="p-1 text-slate-500 hover:text-slate-900 rounded cursor-pointer"
                 aria-label="Cerrar"
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-
-            <div className="p-5 space-y-4 max-h-[65vh] overflow-y-auto text-sm">
+            <div className="p-5 space-y-3 max-h-[60vh] overflow-y-auto text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Nota de conducta (0–20)
+                  <label className="block font-medium text-slate-700 mb-1">
+                    Conducta (0–20)
                   </label>
                   <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={2}
+                    type="number"
+                    min={0}
+                    max={20}
                     value={modalProfile.conductaPuntaje}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const lvl = scoreToNivelLogro(e.target.value);
                       setModalProfile({
                         ...modalProfile,
-                        conductaPuntaje: e.target.value.replace(/[^\d]/g, ''),
-                      })
-                    }
-                    className="w-full h-9 px-3 bg-white border border-slate-300 rounded-lg tabular-nums"
+                        conductaPuntaje: e.target.value,
+                        ...(lvl ? { conductaNota: lvl } : {}),
+                      });
+                    }}
+                    className="w-full h-9 px-3 border border-slate-300 rounded-md tabular-nums"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Asistencia y puntualidad
-                  </label>
+                  <label className="block font-medium text-slate-700 mb-1">Asistencia</label>
                   <select
                     value={modalProfile.asistencia}
                     onChange={(e) =>
@@ -827,7 +1851,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                         asistencia: e.target.value as FrecuenciaItem,
                       })
                     }
-                    className="w-full h-9 px-2.5 bg-white border border-slate-300 rounded-lg"
+                    className="w-full h-9 px-2 border border-slate-300 rounded-md bg-white"
                   >
                     {FRECUENCIAS.map((f) => (
                       <option key={f} value={f}>
@@ -837,69 +1861,41 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                   </select>
                 </div>
               </div>
-
-              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 text-slate-700 space-y-1.5">
-                <div>
-                  <span className="font-semibold text-slate-900">Calificación:</span>{' '}
-                  {NOTA_LABELS[modalProfile.nota]} en las {config.areasSeleccionadas.length} áreas con descripción pedagógica diferenciada.
-                </div>
-                <div>
-                  <span className="font-semibold text-slate-900">Comprensión lectora:</span>{' '}
-                  {modalProfile.comprensionLectora}.
-                </div>
-                <div>
-                  <span className="font-semibold text-slate-900">Familia:</span>{' '}
-                  {modalProfile.viveCon} · Participación: {modalProfile.participacionFamilia}.
-                </div>
-                <div>
-                  <span className="font-semibold text-slate-900">Barrera:</span>{' '}
-                  {modalProfile.barreraEducativa}
-                </div>
-              </div>
-
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Fortalezas base (editable)
-                </label>
+                <label className="block font-medium text-slate-700 mb-1">Fortalezas</label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   value={modalProfile.fortalezas}
-                  onChange={(e) =>
-                    setModalProfile({ ...modalProfile, fortalezas: e.target.value })
-                  }
-                  className="w-full p-2.5 text-xs bg-white border border-slate-300 rounded-lg"
+                  onChange={(e) => setModalProfile({ ...modalProfile, fortalezas: e.target.value })}
+                  className="w-full p-2 border border-slate-300 rounded-md"
                 />
               </div>
-
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Recomendaciones base (editable)
-                </label>
+                <label className="block font-medium text-slate-700 mb-1">Recomendaciones</label>
                 <textarea
                   rows={2}
                   value={modalProfile.recomendaciones}
                   onChange={(e) =>
                     setModalProfile({ ...modalProfile, recomendaciones: e.target.value })
                   }
-                  className="w-full p-2.5 text-xs bg-white border border-slate-300 rounded-lg"
+                  className="w-full p-2 border border-slate-300 rounded-md"
                 />
               </div>
             </div>
-
-            <div className="flex items-center justify-end gap-2.5 p-4 border-t border-slate-200 bg-slate-50">
+            <div className="flex justify-end gap-2 p-4 border-t border-slate-200 bg-slate-50">
               <button
                 type="button"
                 onClick={() => setModalProfile(null)}
-                className="px-4 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-sm font-medium cursor-pointer"
+                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg cursor-pointer hover:bg-slate-100"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={confirmBulkApply}
-                className="px-5 py-2 rounded-lg bg-[#0369A1] hover:bg-[#075985] text-white text-sm font-semibold cursor-pointer"
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#0369A1] hover:bg-[#075985] rounded-lg cursor-pointer"
               >
-                Llenar con {modalProfile.nota}
+                Aplicar a los {students.length} estudiantes
               </button>
             </div>
           </div>

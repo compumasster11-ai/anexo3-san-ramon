@@ -167,17 +167,15 @@ export const AREAS_POR_NIVEL: Record<NivelEducativo, string[]> = {
   Secundaria: [
     'Matemática',
     'Comunicación',
-    'Personal Social',
-    'Ciencia y Tecnología',
-    'Inglés',
-    'Arte',
-    'Educación Física',
-    'Otras',
     'Ciencias Sociales',
     'Desarrollo Personal, Ciudadanía y Cívica',
+    'Ciencia y Tecnología',
+    'Inglés como lengua extranjera',
     'Arte y Cultura',
-    'Educación para el Trabajo',
+    'Educación Física',
     'Educación Religiosa',
+    'Educación para el Trabajo',
+    'Otras',
   ],
 };
 
@@ -583,7 +581,7 @@ export function createDefaultClassroom(): ClassroomData {
     grado: '3.° de Secundaria',
     seccion: 'A',
     tutor: '',
-    areasSeleccionadas: [...AREAS_OFICIALES_ANEXO_3],
+    areasSeleccionadas: [...AREAS_POR_NIVEL.Secundaria],
   };
   return {
     id: slugifyClassroomId(config),

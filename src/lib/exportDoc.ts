@@ -15,8 +15,10 @@ import {
   VerticalAlign,
   WidthType,
 } from 'docx';
+import JSZip from 'jszip';
 import type { ClassroomConfig, StudentRecord } from '../types';
 import { NOTA_LABELS, SEDE_DISPLAY_LABELS, getViveConMulti } from './templates';
+import { mapAreasToOfficialRows } from './phraseBank';
 
 // A4 Portrait: 210mm x 297mm = 11906 x 16838 twips (DXA)
 // Margins: left/right 680 twips (~1.2cm), top 540 twips (~0.95cm), bottom 480 twips (~0.85cm)
@@ -691,12 +693,27 @@ function buildStudentChildren(
           }),
         ],
       }),
-      ...config.areasSeleccionadas.map((area) => {
-        const entry = student.areasLogros[area] || {
-          nota: 'A' as const,
-          descripcion: 'Alcanza los aprendizajes esperados del grado.',
-        };
-        const notaDesc = NOTA_LABELS[entry.nota]?.split(' - ')[1] || '';
+      ...mapAreasToOfficialRows(student, config.areasSeleccionadas).map((row) => {
+        const lineParagraphs =
+          row.contentLines.length > 0
+            ? row.contentLines.map((line, i) => {
+                const parts: TextRun[] = [];
+                if (line.prefix) {
+                  parts.push(run(`${line.prefix}: `, { bold: true, size: areaFont }));
+                }
+                if (line.nota) {
+                  const notaDesc = NOTA_LABELS[line.nota]?.split(' - ')[1] || '';
+                  parts.push(run(line.nota, { bold: true, size: areaFont }));
+                  parts.push(run(`${notaDesc ? ` (${notaDesc})` : ''} — `, { size: areaFont }));
+                }
+                parts.push(run(line.text, { size: areaFont }));
+                return para(parts, {
+                  spaceAfter: i < row.contentLines.length - 1 ? 30 : 0,
+                  line: 190,
+                });
+              })
+            : [para([run(' ', { size: areaFont })])];
+
         return new TableRow({
           children: [
             new TableCell({
@@ -704,25 +721,14 @@ function buildStudentChildren(
               borders: ALL_SOLID_BORDERS,
               margins: areaMargin,
               verticalAlign: VerticalAlign.CENTER,
-              children: [para([run(area, { bold: true, size: areaFont })], { line: 195 })],
+              children: [para([run(row.label, { bold: true, size: areaFont })], { line: 195 })],
             }),
             new TableCell({
               width: { size: s4R, type: WidthType.DXA },
               borders: ALL_SOLID_BORDERS,
               margins: areaMargin,
               verticalAlign: VerticalAlign.CENTER,
-              children: [
-                para(
-                  [
-                    run(entry.nota, { bold: true, size: areaFont }),
-                    run(
-                      `${notaDesc ? ` (${notaDesc})` : ''} — ${entry.descripcion}`,
-                      { size: areaFont }
-                    ),
-                  ],
-                  { line: 195 }
-                ),
-              ],
+              children: lineParagraphs,
             }),
           ],
         });
@@ -1060,15 +1066,30 @@ function buildStudentChildren(
   return children;
 }
 
-export async function downloadWordDocument(
+function cleanFilenamePart(s: string): string {
+  return s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+async function buildDocxBlob(
   config: ClassroomConfig,
   students: StudentRecord[],
-  filenameSuffix?: string
-): Promise<void> {
-  if (!students.length) return;
-
-  const crestBytes = await loadCrestBytes();
-
+  crestBytes: Uint8Array | null
+): Promise<Blob> {
   const allChildren: (Paragraph | Table)[] = [];
   students.forEach((student, idx) => {
     const isLast = idx === students.length - 1;
@@ -1102,23 +1123,39 @@ export async function downloadWordDocument(
     ],
   });
 
-  const blob = await Packer.toBlob(doc);
+  return Packer.toBlob(doc);
+}
 
-  const cleanPart = (s: string) =>
-    s
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-zA-Z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '');
+export async function downloadWordDocument(
+  config: ClassroomConfig,
+  students: StudentRecord[],
+  filenameSuffix?: string
+): Promise<void> {
+  if (!students.length) return;
+  const crestBytes = await loadCrestBytes();
+  const blob = await buildDocxBlob(config, students, crestBytes);
+  const filename = `Anexo_3_${cleanFilenamePart(config.sede)}_${cleanFilenamePart(config.grado)}_Sec_${cleanFilenamePart(config.seccion)}${filenameSuffix ? '_' + cleanFilenamePart(filenameSuffix) : ''}.docx`;
+  triggerBlobDownload(blob, filename);
+}
 
-  const filename = `Anexo_3_${cleanPart(config.sede)}_${cleanPart(config.grado)}_Sec_${cleanPart(config.seccion)}${filenameSuffix ? '_' + cleanPart(filenameSuffix) : ''}.docx`;
+export async function downloadClassroomZip(
+  config: ClassroomConfig,
+  students: StudentRecord[]
+): Promise<void> {
+  if (!students.length) return;
+  const crestBytes = await loadCrestBytes();
+  const zip = new JSZip();
+  const folderName = `Anexo_3_${cleanFilenamePart(config.sede)}_${cleanFilenamePart(config.grado)}_Sec_${cleanFilenamePart(config.seccion)}`;
+  const folder = zip.folder(folderName) || zip;
 
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  for (let i = 0; i < students.length; i++) {
+    const student = students[i];
+    const num = String(i + 1).padStart(2, '0');
+    const safeName = cleanFilenamePart(student.name).slice(0, 48) || `estudiante_${num}`;
+    const docBlob = await buildDocxBlob(config, [student], crestBytes);
+    folder.file(`${num}_${safeName}.docx`, docBlob);
+  }
+
+  const zipBlob = await zip.generateAsync({ type: 'blob' });
+  triggerBlobDownload(zipBlob, `${folderName}.zip`);
 }
