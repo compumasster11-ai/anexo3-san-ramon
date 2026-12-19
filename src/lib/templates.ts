@@ -108,7 +108,7 @@ export function getAllSectionsForSede(
 }
 
 export function formatGradesShort(grades: string[]): string {
-  const nums = grades.map((g) => g.replace(/ de (Primaria|Secundaria)/, '').trim());
+  const nums = grades.map((g) => g.replace(/ de Secundaria/, '').trim());
   if (nums.length === 1) return `solo ${nums[0]}`;
   if (nums.length === 2) return `${nums[0]} y ${nums[1]}`;
   return `${nums[0]} a ${nums[nums.length - 1]}`;
@@ -151,18 +151,9 @@ export const AREAS_OFICIALES_ANEXO_3: string[] = [
   'Otras',
 ];
 
-export const NIVELES: NivelEducativo[] = ['Inicial', 'Primaria', 'Secundaria'];
+export const NIVELES: NivelEducativo[] = ['Secundaria'];
 
 export const GRADOS_POR_NIVEL: Record<NivelEducativo, string[]> = {
-  Inicial: ['3 años', '4 años', '5 años'],
-  Primaria: [
-    '1.° de Primaria',
-    '2.° de Primaria',
-    '3.° de Primaria',
-    '4.° de Primaria',
-    '5.° de Primaria',
-    '6.° de Primaria',
-  ],
   Secundaria: [
     '1.° de Secundaria',
     '2.° de Secundaria',
@@ -173,25 +164,6 @@ export const GRADOS_POR_NIVEL: Record<NivelEducativo, string[]> = {
 };
 
 export const AREAS_POR_NIVEL: Record<NivelEducativo, string[]> = {
-  Inicial: [
-    'Personal Social',
-    'Psicomotriz',
-    'Comunicación',
-    'Matemática',
-    'Ciencia y Tecnología',
-    'Castellano como segunda lengua',
-  ],
-  Primaria: [
-    'Matemática',
-    'Comunicación',
-    'Personal Social',
-    'Ciencia y Tecnología',
-    'Inglés',
-    'Arte',
-    'Educación Física',
-    'Educación Religiosa',
-    'Otras',
-  ],
   Secundaria: [
     'Matemática',
     'Comunicación',

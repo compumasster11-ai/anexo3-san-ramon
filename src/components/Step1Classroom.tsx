@@ -1,11 +1,10 @@
 import React from 'react';
 import { ArrowRight, Check } from 'lucide-react';
-import type { ClassroomConfig, NivelEducativo, SedeColegio } from '../types';
+import type { ClassroomConfig, SedeColegio } from '../types';
 import {
   AREAS_OFICIALES_ANEXO_3,
   AREAS_POR_NIVEL,
   GRADOS_POR_NIVEL,
-  NIVELES,
   SEDES,
   SEDE_DISPLAY_LABELS,
   formatGradesShort,
@@ -25,83 +24,67 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
   onChange,
   onNext,
 }) => {
-  const availableGrades = GRADOS_POR_NIVEL[config.nivel];
-  const availableAreas = AREAS_POR_NIVEL[config.nivel];
-  const realSections =
-    config.nivel === 'Secundaria' ? getRealSectionsFor(config.sede, config.grado) : [];
-  const allSedeSections =
-    config.nivel === 'Secundaria' ? getAllSectionsForSede(config.sede) : [];
-  const expectedCount =
-    config.nivel === 'Secundaria'
-      ? getExpectedStudentCount(config.sede, config.grado, config.seccion)
-      : null;
+  const availableGrades = GRADOS_POR_NIVEL.Secundaria;
+  const availableAreas = AREAS_POR_NIVEL.Secundaria;
+  const realSections = getRealSectionsFor(config.sede, config.grado);
+  const allSedeSections = getAllSectionsForSede(config.sede);
+  const expectedCount = getExpectedStudentCount(config.sede, config.grado, config.seccion);
 
-  const handleNivelChange = (nivel: NivelEducativo) => {
-    const newGrades = GRADOS_POR_NIVEL[nivel];
-    const newGrade = newGrades[0];
-    const newSections =
-      nivel === 'Secundaria' ? getRealSectionsFor(config.sede, newGrade) : [];
-    const newAreas =
-      nivel === 'Secundaria'
-        ? [...AREAS_OFICIALES_ANEXO_3]
-        : AREAS_POR_NIVEL[nivel].slice(0, Math.min(8, AREAS_POR_NIVEL[nivel].length));
-    onChange({
-      ...config,
-      nivel,
-      grado: newGrade,
-      seccion: newSections[0]?.seccion || 'A',
-      areasSeleccionadas: newAreas,
-    });
+  const sedeMeta: Record<SedeColegio, { title: string; subtitle: string }> = {
+    'Sede Chontapaccha': {
+      title: 'Chontapaccha · Mañana',
+      subtitle: '53 secciones · 1,647 alumnos',
+    },
+    'Sede La Recoleta': {
+      title: 'La Recoleta',
+      subtitle: '22 secciones · 729 alumnos',
+    },
+    'Turno Tarde Chontapaccha': {
+      title: 'Chontapaccha · Turno Tarde',
+      subtitle: '5 secciones · 140 alumnos (solo 1.°)',
+    },
   };
 
   const handleSedeChange = (sede: SedeColegio) => {
-    if (config.nivel === 'Secundaria') {
-      let nextGrade = config.grado;
-      let nextSections = getRealSectionsFor(sede, nextGrade);
-      if (nextSections.length === 0) {
-        nextGrade = '1.° de Secundaria';
-        nextSections = getRealSectionsFor(sede, nextGrade);
-      }
-      const keepCurrent = nextSections.some((s) => s.seccion === config.seccion);
-      onChange({
-        ...config,
-        sede,
-        grado: nextGrade,
-        seccion: keepCurrent ? config.seccion : nextSections[0]?.seccion || 'A',
-      });
-      return;
+    let nextGrade = config.grado;
+    let nextSections = getRealSectionsFor(sede, nextGrade);
+    if (nextSections.length === 0) {
+      nextGrade = '1.° de Secundaria';
+      nextSections = getRealSectionsFor(sede, nextGrade);
     }
-    onChange({ ...config, sede });
+    const keepCurrent = nextSections.some((s) => s.seccion === config.seccion);
+    onChange({
+      ...config,
+      nivel: 'Secundaria',
+      sede,
+      grado: nextGrade,
+      seccion: keepCurrent ? config.seccion : nextSections[0]?.seccion || 'A',
+    });
   };
 
   const handleGradoChange = (grado: string) => {
-    if (config.nivel === 'Secundaria') {
-      const nextSections = getRealSectionsFor(config.sede, grado);
-      const keepCurrent = nextSections.some((s) => s.seccion === config.seccion);
-      onChange({
-        ...config,
-        grado,
-        seccion: keepCurrent ? config.seccion : nextSections[0]?.seccion || config.seccion,
-      });
-      return;
-    }
-    onChange({ ...config, grado });
+    const nextSections = getRealSectionsFor(config.sede, grado);
+    const keepCurrent = nextSections.some((s) => s.seccion === config.seccion);
+    onChange({
+      ...config,
+      nivel: 'Secundaria',
+      grado,
+      seccion: keepCurrent ? config.seccion : nextSections[0]?.seccion || config.seccion,
+    });
   };
 
   const handleSectionSelect = (sec: string) => {
-    if (config.nivel === 'Secundaria') {
-      const matchInCurrentGrade = realSections.some((s) => s.seccion === sec);
-      if (matchInCurrentGrade) {
-        onChange({ ...config, seccion: sec });
-        return;
-      }
-      const sedeEntry = allSedeSections.find((item) => item.seccion === sec);
-      if (sedeEntry) {
-        onChange({ ...config, grado: sedeEntry.firstGrade, seccion: sec });
-        return;
-      }
+    const matchInCurrentGrade = realSections.some((s) => s.seccion === sec);
+    if (matchInCurrentGrade) {
+      onChange({ ...config, nivel: 'Secundaria', seccion: sec });
+      return;
     }
-    onChange({ ...config, seccion: sec });
+    const sedeEntry = allSedeSections.find((item) => item.seccion === sec);
+    if (sedeEntry) {
+      onChange({ ...config, nivel: 'Secundaria', grado: sedeEntry.firstGrade, seccion: sec });
+      return;
+    }
+    onChange({ ...config, nivel: 'Secundaria', seccion: sec });
   };
 
   const toggleArea = (area: string) => {
@@ -134,52 +117,42 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
         </div>
 
         <div className="space-y-6">
-          {/* Nivel segmented control */}
+          {/* Local y turno (Secundaria) */}
           <div>
             <label className="block text-sm font-medium text-slate-800 mb-2">
-              Nivel educativo
+              Secundaria — Local y turno
             </label>
-            <div className="inline-flex p-1 bg-slate-100 rounded-lg border border-slate-200">
-              {NIVELES.map((nivel) => {
-                const active = config.nivel === nivel;
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {SEDES.map((s) => {
+                const active = config.sede === s;
+                const info = sedeMeta[s];
                 return (
                   <button
-                    key={nivel}
+                    key={s}
                     type="button"
-                    onClick={() => handleNivelChange(nivel)}
-                    className={`px-4 py-2 text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    onClick={() => handleSedeChange(s)}
+                    className={`text-left px-3.5 py-2.5 rounded-lg border transition-colors cursor-pointer ${
                       active
-                        ? 'bg-[#0369A1] text-white'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-[#0369A1] border-[#0369A1] text-white'
+                        : 'bg-white border-slate-300 text-slate-800 hover:bg-sky-50 hover:border-[#0284C7]'
                     }`}
                   >
-                    {nivel}
+                    <div className="text-sm font-semibold leading-tight">{info.title}</div>
+                    <div
+                      className={`text-xs mt-0.5 tabular-nums ${
+                        active ? 'text-sky-100' : 'text-slate-500'
+                      }`}
+                    >
+                      {info.subtitle}
+                    </div>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Sede, Año, Sección */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-5">
-            <div className="md:col-span-2">
-              <label htmlFor="sede-select" className="block text-sm font-medium text-slate-800 mb-1.5">
-                Local / Sede
-              </label>
-              <select
-                id="sede-select"
-                value={config.sede}
-                onChange={(e) => handleSedeChange(e.target.value as SedeColegio)}
-                className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600/20 focus:border-[#0284C7]"
-              >
-                {SEDES.map((s) => (
-                  <option key={s} value={s}>
-                    {SEDE_DISPLAY_LABELS[s]}
-                  </option>
-                ))}
-              </select>
-            </div>
-
+          {/* Año y Sección */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label htmlFor="anio-input" className="block text-sm font-medium text-slate-800 mb-1.5">
                 Año escolar
@@ -195,39 +168,27 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
               />
             </div>
 
-            <div>
+            <div className="md:col-span-2">
               <label htmlFor="seccion-input" className="block text-sm font-medium text-slate-800 mb-1.5">
                 Sección
               </label>
-              {config.nivel === 'Secundaria' && allSedeSections.length > 0 ? (
-                <select
-                  id="seccion-input"
-                  value={config.seccion}
-                  onChange={(e) => handleSectionSelect(e.target.value)}
-                  className="w-full h-10 px-3 text-sm font-medium bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600/20 focus:border-[#0284C7]"
-                >
-                  {allSedeSections.map((s) => {
-                    const cur = realSections.find((r) => r.seccion === s.seccion);
-                    return (
-                      <option key={s.seccion} value={s.seccion}>
-                        {cur
-                          ? `Sección ${s.seccion} (${cur.count} alumnos)`
-                          : `Sección ${s.seccion} (${formatGradesShort(s.grades)})`}
-                      </option>
-                    );
-                  })}
-                </select>
-              ) : (
-                <input
-                  id="seccion-input"
-                  type="text"
-                  maxLength={8}
-                  placeholder="A, B, C..."
-                  value={config.seccion}
-                  onChange={(e) => onChange({ ...config, seccion: e.target.value.toUpperCase() })}
-                  className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600/20 focus:border-[#0284C7]"
-                />
-              )}
+              <select
+                id="seccion-input"
+                value={config.seccion}
+                onChange={(e) => handleSectionSelect(e.target.value)}
+                className="w-full h-10 px-3 text-sm font-medium bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600/20 focus:border-[#0284C7]"
+              >
+                {allSedeSections.map((s) => {
+                  const cur = realSections.find((r) => r.seccion === s.seccion);
+                  return (
+                    <option key={s.seccion} value={s.seccion}>
+                      {cur
+                        ? `Sección ${s.seccion} (${cur.count} alumnos)`
+                        : `Sección ${s.seccion} (${formatGradesShort(s.grades)})`}
+                    </option>
+                  );
+                })}
+              </select>
             </div>
           </div>
 
@@ -239,10 +200,8 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
             <div className="flex flex-wrap gap-2">
               {availableGrades.map((grado) => {
                 const active = config.grado === grado;
-                const shortLabel = grado.replace(/ de (Primaria|Secundaria)/, '');
-                const hasSections =
-                  config.nivel !== 'Secundaria' ||
-                  getRealSectionsFor(config.sede, grado).length > 0;
+                const shortLabel = grado.replace(/ de Secundaria/, '');
+                const hasSections = getRealSectionsFor(config.sede, grado).length > 0;
                 return (
                   <button
                     key={grado}
@@ -262,7 +221,7 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
                 );
               })}
             </div>
-            {config.sede === 'Turno Tarde Chontapaccha' && config.nivel === 'Secundaria' && (
+            {config.sede === 'Turno Tarde Chontapaccha' && (
               <p className="text-xs text-slate-500 mt-1.5">
                 El Turno Tarde en Chontapaccha cuenta con 1.° de Secundaria (secciones Q a U, 140 alumnos).
               </p>
@@ -430,18 +389,14 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-sm">
-            {config.nivel !== 'Inicial' && (
-              <>
-                <button
-                  type="button"
-                  onClick={selectOfficialAnexo3}
-                  className="text-[#0369A1] hover:text-[#0C4A6E] font-medium underline underline-offset-2 cursor-pointer whitespace-nowrap"
-                >
-                  Formato oficial PDF (8 áreas)
-                </button>
-                <span className="text-slate-300" aria-hidden="true">·</span>
-              </>
-            )}
+            <button
+              type="button"
+              onClick={selectOfficialAnexo3}
+              className="text-[#0369A1] hover:text-[#0C4A6E] font-medium underline underline-offset-2 cursor-pointer whitespace-nowrap"
+            >
+              Formato oficial PDF (8 áreas)
+            </button>
+            <span className="text-slate-300" aria-hidden="true">·</span>
             <button
               type="button"
               onClick={selectAllAreas}

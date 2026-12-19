@@ -1,4 +1,4 @@
-export type NivelEducativo = 'Inicial' | 'Primaria' | 'Secundaria';
+export type NivelEducativo = 'Secundaria';
 
 export type SedeColegio =
   | 'Sede Chontapaccha'

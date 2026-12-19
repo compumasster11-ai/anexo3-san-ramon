@@ -33,13 +33,35 @@ const STEP_NAV: Array<{ step: StepNumber; label: string }> = [
   { step: 4, label: '4. Descargar' },
 ];
 
+const VALID_SECUNDARIA_GRADES = new Set([
+  '1.° de Secundaria',
+  '2.° de Secundaria',
+  '3.° de Secundaria',
+  '4.° de Secundaria',
+  '5.° de Secundaria',
+]);
+
+function normalizeClassroom(data: ClassroomData): ClassroomData {
+  const grado = VALID_SECUNDARIA_GRADES.has(data.config.grado)
+    ? data.config.grado
+    : '1.° de Secundaria';
+  return {
+    ...data,
+    config: {
+      ...data.config,
+      nivel: 'Secundaria',
+      grado,
+    },
+  };
+}
+
 function loadInitialClassroom(): ClassroomData {
   try {
     const raw = window.localStorage.getItem(LOCAL_CACHE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && parsed.config && Array.isArray(parsed.students)) {
-        return parsed as ClassroomData;
+        return normalizeClassroom(parsed as ClassroomData);
       }
     }
   } catch {
@@ -183,7 +205,8 @@ export default function App() {
       const res = await fetch(`/api/aulas/${encodeURIComponent(id)}`);
       const data = await res.json();
       if (!res.ok || !data.ok || !data.aula) return;
-      setClassroom(data.aula as ClassroomData);
+      const normalized = normalizeClassroom(data.aula as ClassroomData);
+      setClassroom(normalized);
       setSelectedStudentIndex(0);
       setSyncState('saved-cloud');
       setIsDirty(false);
@@ -276,11 +299,13 @@ export default function App() {
     const cleanId = data.id && /^[a-zA-Z0-9_-]{1,80}$/.test(data.id)
       ? data.id
       : slugifyClassroomId(data.config);
-    setClassroom({
-      ...data,
-      id: cleanId,
-      updatedAt: new Date().toISOString(),
-    });
+    setClassroom(
+      normalizeClassroom({
+        ...data,
+        id: cleanId,
+        updatedAt: new Date().toISOString(),
+      })
+    );
     setSelectedStudentIndex(0);
     setIsDirty(true);
   };
