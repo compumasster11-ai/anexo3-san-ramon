@@ -1,0 +1,339 @@
+import React, { useMemo, useState } from 'react';
+import { ArrowLeft, ArrowRight, Plus, Search, Trash2, UserPlus } from 'lucide-react';
+import type { StudentRecord } from '../types';
+import {
+  BULK_PROFILE_PRESETS,
+  SAMPLE_STUDENTS_RAW,
+  createStudentFromProfile,
+  parseStudentLines,
+} from '../lib/templates';
+
+interface Step2StudentsProps {
+  students: StudentRecord[];
+  areas: string[];
+  onSetStudents: (next: StudentRecord[]) => void;
+  onUpdateStudent: (id: string, patch: Partial<StudentRecord>) => void;
+  onDeleteStudent: (id: string) => void;
+  onBack: () => void;
+  onNext: () => void;
+}
+
+export const Step2Students: React.FC<Step2StudentsProps> = ({
+  students,
+  areas,
+  onSetStudents,
+  onUpdateStudent,
+  onDeleteStudent,
+  onBack,
+  onNext,
+}) => {
+  const [pasteText, setPasteText] = useState('');
+  const [search, setSearch] = useState('');
+  const [manualName, setManualName] = useState('');
+  const [manualAge, setManualAge] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const showNotice = (msg: string) => {
+    setNotice(msg);
+    window.setTimeout(() => setNotice(null), 3500);
+  };
+
+  const handleAppendFromPaste = () => {
+    const parsed = parseStudentLines(pasteText);
+    if (!parsed.length) {
+      showNotice('Pega al menos un nombre de estudiante en el cuadro.');
+      return;
+    }
+    const existingNames = new Set(students.map((s) => s.name.toLowerCase()));
+    const fresh = parsed
+      .filter((p) => !existingNames.has(p.name.toLowerCase()))
+      .map((p, idx) =>
+        createStudentFromProfile(
+          p.name,
+          p.edad,
+          areas,
+          BULK_PROFILE_PRESETS.A,
+          students.length + idx,
+          p.hermanos,
+          p.contacto
+        )
+      );
+    onSetStudents([...students, ...fresh]);
+    setPasteText('');
+    showNotice(
+      fresh.length === parsed.length
+        ? `Se agregaron ${fresh.length} estudiantes a la lista.`
+        : `Se agregaron ${fresh.length} nuevos estudiantes (${parsed.length - fresh.length} ya existían).`
+    );
+  };
+
+  const handleReplaceFromPaste = () => {
+    const parsed = parseStudentLines(pasteText);
+    if (!parsed.length) {
+      showNotice('Pega primero la lista que reemplazará a la actual.');
+      return;
+    }
+    const fresh = parsed.map((p, idx) =>
+      createStudentFromProfile(
+        p.name,
+        p.edad,
+        areas,
+        BULK_PROFILE_PRESETS.A,
+        idx,
+        p.hermanos,
+        p.contacto
+      )
+    );
+    onSetStudents(fresh);
+    setPasteText('');
+    showNotice(`Lista reemplazada con ${fresh.length} estudiantes.`);
+  };
+
+  const handleLoadSample = () => {
+    setPasteText(SAMPLE_STUDENTS_RAW);
+  };
+
+  const handleAddSingle = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = manualName.trim();
+    if (!trimmed) return;
+    const item = createStudentFromProfile(
+      trimmed,
+      manualAge.trim(),
+      areas,
+      BULK_PROFILE_PRESETS.A,
+      students.length
+    );
+    onSetStudents([...students, item]);
+    setManualName('');
+    setManualAge('');
+    showNotice(`Se agregó a ${trimmed}.`);
+  };
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return students;
+    return students.filter((s) => s.name.toLowerCase().includes(q));
+  }, [students, search]);
+
+  return (
+    <div className="space-y-6">
+      {/* Paste box */}
+      <section className="bg-white border border-slate-200 rounded-xl p-6 md:p-8">
+        <div className="mb-4">
+          <h2 className="text-xl font-bold text-[#0F2957] tracking-tight">
+            Pega la relación de estudiantes
+          </h2>
+          <p className="text-sm text-slate-600 mt-1">
+            Copia y pega directamente desde Excel o SIAGIE (un estudiante por línea). Puedes incluir edad separada por coma o tabulación, por ejemplo:{' '}
+            <span className="font-mono text-xs text-slate-800">
+              QUISPE MAMANI, Luis Alberto, 14
+            </span>
+            .
+          </p>
+        </div>
+
+        <textarea
+          value={pasteText}
+          onChange={(e) => setPasteText(e.target.value)}
+          rows={6}
+          placeholder={`Ejemplo:\nAGUILAR QUISPE, María Fernanda, 14\nBARRANTES LÓPEZ, Carlos Daniel, 14\nCASTAÑEDA SALAS, Lucía Valentina, 13`}
+          className="w-full p-3.5 text-sm bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-sans focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+        />
+
+        <div className="flex flex-wrap items-center justify-between gap-3 mt-4">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleAppendFromPaste}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F2957] hover:bg-[#163A77] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              Agregar a la lista
+            </button>
+            {students.length > 0 && (
+              <button
+                type="button"
+                onClick={handleReplaceFromPaste}
+                className="px-4 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Reemplazar lista
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleLoadSample}
+              className="px-3 py-2 text-sm text-blue-700 hover:text-blue-900 font-medium underline underline-offset-2 cursor-pointer whitespace-nowrap"
+            >
+              Cargar ejemplo (8 alumnos)
+            </button>
+          </div>
+          {notice && (
+            <span className="text-sm font-medium text-emerald-700">{notice}</span>
+          )}
+        </div>
+      </section>
+
+      {/* Current student list */}
+      <section className="bg-white border border-slate-200 rounded-xl p-6 md:p-8">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
+          <div>
+            <h2 className="text-lg font-bold text-[#0F2957] tracking-tight tabular-nums">
+              Estudiantes cargados ({students.length})
+            </h2>
+            <p className="text-sm text-slate-600 mt-0.5">
+              Edita edad, número de hermanos o contacto si deseas que salga impreso en la ficha.
+            </p>
+          </div>
+
+          {students.length > 0 && (
+            <div className="relative w-full sm:w-64">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar estudiante..."
+                className="w-full h-9 pl-9 pr-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Add one student inline */}
+        <form onSubmit={handleAddSingle} className="flex flex-col sm:flex-row gap-2.5 mb-5">
+          <input
+            type="text"
+            value={manualName}
+            onChange={(e) => setManualName(e.target.value)}
+            placeholder="Añadir un estudiante (APELLIDOS Y NOMBRES)"
+            className="flex-1 h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+          />
+          <input
+            type="text"
+            inputMode="numeric"
+            maxLength={2}
+            value={manualAge}
+            onChange={(e) => setManualAge(e.target.value.replace(/[^\d]/g, ''))}
+            placeholder="Edad"
+            className="w-full sm:w-20 h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+          />
+          <button
+            type="submit"
+            className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <UserPlus className="w-4 h-4" />
+            Añadir
+          </button>
+        </form>
+
+        {students.length === 0 ? (
+          <div className="border border-dashed border-slate-300 rounded-lg py-10 px-4 text-center">
+            <p className="text-sm font-medium text-slate-700">
+              Aún no hay estudiantes en esta aula.
+            </p>
+            <p className="text-sm text-slate-500 mt-1">
+              Pega la lista desde SIAGIE arriba o pulsa &ldquo;Cargar ejemplo (8 alumnos)&rdquo; para probar el sistema.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto border border-slate-200 rounded-lg">
+            <table className="w-full text-sm border-collapse">
+              <thead>
+                <tr className="bg-slate-50 text-slate-700 border-b border-slate-200">
+                  <th className="py-2.5 px-3 text-left font-semibold w-12">N.°</th>
+                  <th className="py-2.5 px-3 text-left font-semibold">Apellidos y Nombres</th>
+                  <th className="py-2.5 px-3 text-left font-semibold w-24">Edad</th>
+                  <th className="py-2.5 px-3 text-left font-semibold w-40">N.° hermanos / lugar</th>
+                  <th className="py-2.5 px-3 text-left font-semibold w-36">Contacto PPFF</th>
+                  <th className="py-2.5 px-3 text-right font-semibold w-14">Quitar</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filtered.map((s) => {
+                  const realIndex = students.findIndex((item) => item.id === s.id);
+                  return (
+                    <tr key={s.id} className="hover:bg-slate-50/70">
+                      <td className="py-2 px-3 text-slate-500 font-mono text-xs tabular-nums">
+                        {realIndex + 1}
+                      </td>
+                      <td className="py-1.5 px-3">
+                        <input
+                          type="text"
+                          value={s.name}
+                          onChange={(e) => onUpdateStudent(s.id, { name: e.target.value })}
+                          className="w-full h-8 px-2 text-sm font-medium text-slate-900 bg-transparent border border-transparent hover:border-slate-300 focus:border-blue-600 focus:bg-white rounded focus:outline-none"
+                        />
+                      </td>
+                      <td className="py-1.5 px-3">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={2}
+                          placeholder="—"
+                          value={s.edad}
+                          onChange={(e) =>
+                            onUpdateStudent(s.id, { edad: e.target.value.replace(/[^\d]/g, '') })
+                          }
+                          className="w-16 h-8 px-2 text-sm tabular-nums bg-transparent border border-slate-200 focus:border-blue-600 focus:bg-white rounded focus:outline-none"
+                        />
+                      </td>
+                      <td className="py-1.5 px-3">
+                        <input
+                          type="text"
+                          placeholder="Opcional"
+                          value={s.hermanos}
+                          onChange={(e) => onUpdateStudent(s.id, { hermanos: e.target.value })}
+                          className="w-full h-8 px-2 text-sm bg-transparent border border-slate-200 focus:border-blue-600 focus:bg-white rounded focus:outline-none"
+                        />
+                      </td>
+                      <td className="py-1.5 px-3">
+                        <input
+                          type="text"
+                          placeholder="Opcional"
+                          value={s.contacto}
+                          onChange={(e) => onUpdateStudent(s.id, { contacto: e.target.value })}
+                          className="w-full h-8 px-2 text-sm tabular-nums bg-transparent border border-slate-200 focus:border-blue-600 focus:bg-white rounded focus:outline-none"
+                        />
+                      </td>
+                      <td className="py-1.5 px-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => onDeleteStudent(s.id)}
+                          aria-label={`Eliminar a ${s.name}`}
+                          className="p-1.5 rounded text-slate-400 hover:text-red-700 hover:bg-red-50 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="mt-7 pt-5 border-t border-slate-100 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Atrás
+          </button>
+          <button
+            type="button"
+            onClick={onNext}
+            disabled={students.length === 0}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0F2957] hover:bg-[#163A77] disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+          >
+            Continuar a Llenado
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+};

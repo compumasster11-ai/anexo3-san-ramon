@@ -1,0 +1,6 @@
+{
+  "name": "Generador Anexo 3 – San Ramón",
+  "description": "Sistema masivo para generar Fichas de Trayectoria Educativa (Anexo N.° 3, RM N.° 751-2026-MINEDU) de la I.E.E. San Ramón de Cajamarca, con guardado en Upstash Redis, redacción asistida por IA y exportación en Word y PDF.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

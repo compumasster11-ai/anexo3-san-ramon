@@ -1,0 +1,137 @@
+export type NivelEducativo = 'Inicial' | 'Primaria' | 'Secundaria';
+
+export type SedeColegio = 'Sede La Recoleta' | 'Sede Chontapaccha';
+
+export type NivelLogro = 'AD' | 'A' | 'B' | 'C';
+
+export type FrecuenciaItem = 'Siempre' | 'Ocasionalmente' | 'Casi Nunca';
+
+export type ViveConOption =
+  | 'Madre y Padre'
+  | 'Madre'
+  | 'Padre'
+  | 'Otro familiar o cuidador';
+
+export type SituacionAfectaOption =
+  | 'No ha sido afectado'
+  | 'Sí, en relación con su comportamiento'
+  | 'Sí, en relación con sus aprendizajes'
+  | 'Sí, en relación con sus aprendizajes y comportamiento';
+
+export type ComprensionLectoraOption = 'Logrado' | 'En proceso' | 'En inicio';
+
+export interface AreaLogro {
+  area: string;
+  nota: NivelLogro;
+  descripcion: string;
+}
+
+export interface StudentRecord {
+  id: string;
+  name: string;
+  edad: string;
+  hermanos: string;
+  contacto: string;
+  // II. Estudiante y Familia
+  viveCon: ViveConOption;
+  viveConObs: string;
+  participacionFamilia: FrecuenciaItem;
+  participacionObs: string;
+  comunicacionFamilia: FrecuenciaItem;
+  comunicacionObs: string;
+  situacionAfecta: SituacionAfectaOption;
+  situacionAfectaObs: string;
+  apoyoFamilia: FrecuenciaItem;
+  apoyoFamiliaObs: string;
+  // III. Estudiante
+  fortalezas: string;
+  debilidades: string;
+  relacionCompaneros: string;
+  // IV. Estudiante y Aprendizaje
+  comprensionLectora: ComprensionLectoraOption;
+  areasLogros: Record<string, { nota: NivelLogro; descripcion: string }>;
+  // V. Asistencia y Puntualidad
+  asisteRegularmente: FrecuenciaItem;
+  asisteObs: string;
+  llegaPuntualmente: FrecuenciaItem;
+  puntualObs: string;
+  justificaFaltas: FrecuenciaItem;
+  justificaObs: string;
+  // VI. Conducta
+  conductaNota: NivelLogro;
+  conductaPuntaje: string;
+  conductaDescripcion: string;
+  // VII. Barreras y Apoyos Educativos
+  barreraEducativa: string;
+  apoyoRequerido: string;
+  // VIII. Recomendaciones
+  recomendaciones: string;
+  // Flag for quick scanning of edited exceptions
+  personalizado?: boolean;
+}
+
+export interface ClassroomConfig {
+  sede: SedeColegio;
+  nivel: NivelEducativo;
+  anio: string;
+  grado: string;
+  seccion: string;
+  tutor: string;
+  areasSeleccionadas: string[];
+}
+
+export interface ClassroomData {
+  id: string;
+  config: ClassroomConfig;
+  students: StudentRecord[];
+  updatedAt: string;
+}
+
+export interface ClassroomSummary {
+  id: string;
+  sede: SedeColegio;
+  nivel: NivelEducativo;
+  grado: string;
+  seccion: string;
+  anio: string;
+  tutor: string;
+  studentCount: number;
+  updatedAt: string;
+}
+
+export interface ServerStatus {
+  ok: boolean;
+  service: string;
+  timestamp: string;
+  uptimeSeconds: number;
+  redisConfigured: boolean;
+  redisConnected: boolean;
+  redisError: string | null;
+  lastKeepalive: {
+    timestamp: string;
+    source: string;
+  } | null;
+  cronSecretConfigured: boolean;
+  aiConfigured: boolean;
+}
+
+export interface BulkProfilePayload {
+  nota: NivelLogro;
+  comprensionLectora: ComprensionLectoraOption;
+  conductaNota: NivelLogro;
+  conductaPuntaje: string;
+  conductaDescripcion: string;
+  asistencia: FrecuenciaItem;
+  viveCon: ViveConOption;
+  participacionFamilia: FrecuenciaItem;
+  comunicacionFamilia: FrecuenciaItem;
+  apoyoFamilia: FrecuenciaItem;
+  situacionAfecta: SituacionAfectaOption;
+  fortalezas: string;
+  debilidades: string;
+  relacionCompaneros: string;
+  barreraEducativa: string;
+  apoyoRequerido: string;
+  recomendaciones: string;
+  usarDescripcionPorArea: boolean;
+}

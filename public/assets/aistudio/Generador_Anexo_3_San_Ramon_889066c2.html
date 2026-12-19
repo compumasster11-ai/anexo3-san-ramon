@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Generador Anexo N.° 3 – I.E.E. "San Ramón" (Cajamarca)</title>
+  <style>
+    :root {
+      --primary: #1e3a8a;
+      --primary-light: #eff6ff;
+      --primary-border: #bfdbfe;
+      --accent: #0f766e;
+      --text: #0f172a;
+      --muted: #475569;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --border: #cbd5e1;
+      --danger: #b91c1c;
+    }
+    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    header {
+      background: var(--primary);
+      color: #fff;
+      padding: 1rem 1.5rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.12);
+    }
+    header h1 { margin: 0; font-size: 1.15rem; font-weight: 700; }
+    header p { margin: 0.15rem 0 0; font-size: 0.85rem; color: #dbeafe; }
+    .container { max-width: 1120px; margin: 1.25rem auto; padding: 0 1rem 3rem; }
+
+    /* Stepper */
+    .stepper {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.5rem;
+      margin-bottom: 1.25rem;
+    }
+    .step-btn {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.7rem 0.85rem;
+      text-align: left;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .step-btn strong { display: block; font-size: 0.82rem; color: var(--muted); }
+    .step-btn span { font-size: 0.92rem; font-weight: 600; color: var(--text); }
+    .step-btn.active {
+      background: var(--primary-light);
+      border-color: var(--primary);
+      box-shadow: 0 0 0 1px var(--primary);
+    }
+    .step-btn.active strong { color: var(--primary); }
+
+    /* Card */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.25rem 1.5rem;
+      margin-bottom: 1rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    }
+    .card h2 {
+      margin: 0 0 0.35rem;
+      font-size: 1.1rem;
+      color: var(--primary);
+    }
+    .card p.desc { margin: 0 0 1rem; font-size: 0.9rem; color: var(--muted); }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.9rem; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0.9rem; }
+    label { display: block; font-size: 0.84rem; font-weight: 600; margin-bottom: 0.3rem; color: var(--text); }
+    input[type="text"], input[type="number"], select, textarea {
+      width: 100%;
+      padding: 0.55rem 0.7rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.9rem;
+      background: #fff;
+      color: var(--text);
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px rgba(30,58,138,0.12);
+    }
+    textarea { min-height: 110px; resize: vertical; }
+
+    /* Buttons */
+    .actions { display: flex; gap: 0.65rem; flex-wrap: wrap; margin-top: 1rem; }
+    .btn {
+      padding: 0.6rem 1.1rem;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      border: none;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: #172554; }
+    .btn-accent { background: var(--accent); color: #fff; }
+    .btn-accent:hover { background: #115e59; }
+    .btn-outline { background: #fff; border: 1px solid var(--border); color: var(--text); }
+    .btn-outline:hover { background: #f8fafc; }
+
+    /* Table */
+    .table-wrap { overflow-x: auto; margin-top: 0.75rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { border: 1px solid var(--border); padding: 0.5rem 0.6rem; text-align: left; }
+    th { background: #e2e8f0; color: var(--text); font-weight: 600; }
+    tr:nth-child(even) td { background: #f8fafc; }
+
+    .step-panel { display: none; }
+    .step-panel.active { display: block; }
+    .badge {
+      display: inline-block;
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: var(--primary-light);
+      color: var(--primary);
+    }
+
+    /* Areas checkboxes */
+    .areas-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 0.45rem; }
+    .area-item {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.4rem 0.6rem;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+
+    /* Print sheets */
+    #print-area { display: none; }
+    @media print {
+      body { background: #fff !important; }
+      header, .container { display: none !important; }
+      #print-area { display: block !important; }
+      .ficha-page {
+        page-break-after: always;
+        padding: 0.4cm 0.6cm;
+        color: #000;
+        font-size: 9.2pt;
+        line-height: 1.25;
+      }
+      .ficha-page:last-child { page-break-after: auto; }
+      .ficha-title {
+        text-align: center;
+        border-bottom: 2px solid #000;
+        padding-bottom: 6px;
+        margin-bottom: 8px;
+      }
+      .ficha-title h3 { margin: 0; font-size: 11.5pt; }
+      .ficha-title p { margin: 2px 0 0; font-size: 8.5pt; }
+      .ficha-sec {
+        background: #e2e8f0 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+        font-weight: 700;
+        padding: 3px 6px;
+        margin: 8px 0 3px;
+        border: 1px solid #000;
+        font-size: 9pt;
+      }
+      .ficha-tbl { width: 100%; border-collapse: collapse; margin-bottom: 4px; }
+      .ficha-tbl td, .ficha-tbl th {
+        border: 1px solid #000;
+        padding: 3.5px 5px;
+        font-size: 8.6pt;
+        vertical-align: top;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Generador Masivo – Anexo N.° 3 (Ficha de Trayectoria Educativa)</h1>
+      <p>I.E. Emblemática "San Ramón" – Sedes La Recoleta y Chontapaccha | Cajamarca</p>
+    </div>
+    <span class="badge" style="background:#dbeafe;color:#1e3a8a;">100% Local · Sin Suscripción</span>
+  </header>
+
+  <div class="container">
+    <div class="stepper">
+      <button class="step-btn active" onclick="goStep(1)" id="tab-1">
+        <strong>Paso 1</strong><span>Configurar Aula y Áreas</span>
+      </button>
+      <button class="step-btn" onclick="goStep(2)" id="tab-2">
+        <strong>Paso 2</strong><span>Pegar Lista de Estudiantes</span>
+      </button>
+      <button class="step-btn" onclick="goStep(3)" id="tab-3">
+        <strong>Paso 3</strong><span>Llenado Masivo y Excepciones</span>
+      </button>
+      <button class="step-btn" onclick="goStep(4)" id="tab-4">
+        <strong>Paso 4</strong><span>Descargar Word / PDF</span>
+      </button>
+    </div>
+
+    <!-- PASO 1 -->
+    <div class="step-panel active" id="step-1">
+      <div class="card">
+        <h2>1. Datos del Local, Grado y Sección</h2>
+        <p class="desc">Selecciona la sede y el aula para generar todas sus fichas del Anexo N.° 3 en un solo lote.</p>
+        <div class="grid-3">
+          <div>
+            <label for="sede">Local / Sede</label>
+            <select id="sede">
+              <option value="Sede La Recoleta">Sede La Recoleta</option>
+              <option value="Sede Chontapaccha">Sede Chontapaccha</option>
+            </select>
+          </div>
+          <div>
+            <label for="anio">Año Escolar (Ficha)</label>
+            <input type="text" id="anio" value="2026">
+          </div>
+          <div>
+            <label for="grado">Grado Cursado</label>
+            <select id="grado">
+              <option>1.° de Secundaria</option>
+              <option>2.° de Secundaria</option>
+              <option>3.° de Secundaria</option>
+              <option>4.° de Secundaria</option>
+              <option>5.° de Secundaria</option>
+            </select>
+          </div>
+          <div>
+            <label for="seccion">Sección</label>
+            <input type="text" id="seccion" value="A" placeholder="Ej.: A, B, C...">
+          </div>
+          <div>
+            <label for="tutor">Tutor / Docente Responsable</label>
+            <input type="text" id="tutor" placeholder="Apellidos y nombres del tutor">
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Áreas Curriculares a incluir (Sección IV)</h2>
+        <p class="desc">Marca las áreas que aparecerán en la tabla de logros de aprendizaje de cada ficha.</p>
+        <div class="areas-grid" id="areas-container"></div>
+        <div class="actions">
+          <button class="btn btn-primary" onclick="goStep(2)">Continuar al Paso 2 →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- PASO 2 -->
+    <div class="step-panel" id="step-2">
+      <div class="card">
+        <h2>2. Lista de Estudiantes</h2>
+        <p class="desc">Pega los nombres directamente desde Excel o SIAGIE (un estudiante por línea). Opcionalmente puedes separar Edad o N.° de hermanos con coma o tabulación: <code>Apellidos y Nombres, Edad</code>.</p>
+        <textarea id="student-list" placeholder="Ejemplo:
+AGUILAR QUISPE, María Fernanda, 12
+BARRANTES LOPEZ, Carlos Daniel, 13
+CASTAÑEDA SALAS, Lucía Valentina, 12"></textarea>
+        <div class="actions">
+          <button class="btn btn-primary" onclick="loadStudents()">Cargar Estudiantes y Pasar al Paso 3 →</button>
+          <button class="btn btn-outline" onclick="loadSample()">Cargar Ejemplo (5 alumnos)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- PASO 3 -->
+    <div class="step-panel" id="step-3">
+      <div class="card">
+        <h2>3. Perfil Base (Llenado Masivo)</h2>
+        <p class="desc">Aplica un perfil estándar a todo el salón con un clic y luego edita solo las excepciones en la tabla inferior.</p>
+        <div class="grid-3">
+          <div>
+            <label>Calificación base (Áreas)</label>
+            <select id="bulk-nota">
+              <option value="A - Logro esperado">A - Logro esperado</option>
+              <option value="AD - Logro destacado">AD - Logro destacado</option>
+              <option value="B - En proceso">B - En proceso</option>
+              <option value="C - En inicio">C - En inicio</option>
+            </select>
+          </div>
+          <div>
+            <label>Nota de Conducta base</label>
+            <select id="bulk-conducta">
+              <option value="AD">AD (Muy bueno)</option>
+              <option value="A" selected>A (Bueno)</option>
+              <option value="B">B (Regular)</option>
+            </select>
+          </div>
+          <div>
+            <label>Asistencia / Puntualidad base</label>
+            <select id="bulk-asistencia">
+              <option value="Siempre">Siempre</option>
+              <option value="Ocasionalmente">Ocasionalmente</option>
+              <option value="Casi Nunca">Casi Nunca</option>
+            </select>
+          </div>
+          <div>
+            <label>Vive con (base)</label>
+            <select id="bulk-vive">
+              <option value="Madre y Padre">Madre y Padre</option>
+              <option value="Madre">Madre</option>
+              <option value="Padre">Padre</option>
+              <option value="Otro familiar o cuidador">Otro familiar o cuidador</option>
+            </select>
+          </div>
+          <div>
+            <label>Participación / Apoyo familiar</label>
+            <select id="bulk-familia">
+              <option value="Siempre">Siempre</option>
+              <option value="Ocasionalmente">Ocasionalmente</option>
+              <option value="Casi Nunca">Casi Nunca</option>
+            </select>
+          </div>
+          <div>
+            <label>Situación familiar afecta</label>
+            <select id="bulk-afecta">
+              <option value="No ha sido afectado">No ha sido afectado</option>
+              <option value="Sí, en relación con su comportamiento">Sí, en su comportamiento</option>
+              <option value="Sí, en relación con sus aprendizajes y comportamiento">Sí, en aprendizajes y comportamiento</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid-2" style="margin-top:0.8rem;">
+          <div>
+            <label>Fortalezas destacadas (base)</label>
+            <input type="text" id="bulk-fortalezas" value="Demuestra responsabilidad, respeto y disposición para el trabajo en equipo.">
+          </div>
+          <div>
+            <label>Recomendaciones para el nuevo grado (base)</label>
+            <input type="text" id="bulk-recomendaciones" value="Continuar fortaleciendo hábitos de estudio autónomo y participación activa en clase.">
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn btn-accent" onclick="applyBulk()">Aplicar Perfil Base a Todos</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Edición Rápida de Excepciones (<span id="count-students">0</span> estudiantes)</h2>
+        <p class="desc">Modifica directamente los datos de los estudiantes que necesiten observación individual.</p>
+        <div class="table-wrap">
+          <table id="students-table">
+            <thead>
+              <tr>
+                <th>N.°</th>
+                <th>Apellidos y Nombres</th>
+                <th>Edad</th>
+                <th>Nota Áreas</th>
+                <th>Conducta</th>
+                <th>Asistencia</th>
+                <th>Barrera / Apoyo</th>
+                <th>Observación / Excepción</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="actions">
+          <button class="btn btn-primary" onclick="goStep(4)">Ir a Descargar (Paso 4) →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- PASO 4 -->
+    <div class="step-panel" id="step-4">
+      <div class="card">
+        <h2>4. Generar y Descargar Fichas del Anexo N.° 3</h2>
+        <p class="desc">Elige si deseas descargar todas las fichas del salón en un solo archivo editable de <strong>Word (.doc)</strong> o abrir la vista de impresión para guardar en <strong>PDF</strong> (una ficha por página).</p>
+        <div id="summary-box" style="background:var(--primary-light);border:1px solid var(--primary-border);border-radius:8px;padding:0.9rem 1rem;margin-bottom:1rem;font-size:0.92rem;"></div>
+        <div class="actions">
+          <button class="btn btn-primary" onclick="exportWord()">Descargar Todo en Word (.doc)</button>
+          <button class="btn btn-accent" onclick="exportPDF()">Imprimir / Guardar en PDF</button>
+          <button class="btn btn-outline" onclick="goStep(3)">← Volver a Editar Excepciones</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Área oculta para impresión PDF -->
+  <div id="print-area"></div>
+
+  <script>
+    const defaultAreas = [
+      'Matemática', 'Comunicación', 'Ciencias Sociales / DPCC',
+      'Ciencia y Tecnología', 'Inglés', 'Arte y Cultura',
+      'Educación Física', 'Educación para el Trabajo', 'Religión'
+    ];
+    let students = [];
+
+    function initAreas() {
+      const container = document.getElementById('areas-container');
+      container.innerHTML = defaultAreas.map((a, i) => `
+        <label class="area-item">
+          <input type="checkbox" class="area-cb" value="${a}" ${i < 7 ? 'checked' : ''}>
+          <span>${a}</span>
+        </label>
+      `).join('');
+    }
+    initAreas();
+
+    function getSelectedAreas() {
+      return [...document.querySelectorAll('.area-cb:checked')].map(el => el.value);
+    }
+
+    function goStep(n) {
+      document.querySelectorAll('.step-panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.step-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById('step-' + n).classList.add('active');
+      document.getElementById('tab-' + n).classList.add('active');
+      if (n === 4) updateSummary();
+    }
+
+    function loadSample() {
+      document.getElementById('student-list').value = [
+        'AGUILAR QUISPE, María Fernanda, 12',
+        'BARRANTES LÓPEZ, Carlos Daniel, 13',
+        'CASTAÑEDA SALAS, Lucía Valentina, 12',
+        'DÍAZ HUAMÁN, Jorge Luis, 13',
+        'ESPINOZA VERA, Sofía Alejandra, 12'
+      ].join('\n');
+    }
+
+    function loadStudents() {
+      const raw = document.getElementById('student-list').value.trim();
+      if (!raw) { alert('Pega al menos un estudiante en la lista.'); return; }
+      const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const baseNota = document.getElementById('bulk-nota').value;
+      const baseCond = document.getElementById('bulk-conducta').value;
+      const baseAsis = document.getElementById('bulk-asistencia').value;
+      const baseVive = document.getElementById('bulk-vive').value;
+      const baseFam = document.getElementById('bulk-familia').value;
+      const baseAfecta = document.getElementById('bulk-afecta').value;
+      const baseFort = document.getElementById('bulk-fortalezas').value;
+      const baseRec = document.getElementById('bulk-recomendaciones').value;
+
+      students = lines.map(line => {
+        const parts = line.split(/[\t,]+/).map(p => p.trim());
+        let name = parts[0];
+        let edad = '';
+        if (parts.length >= 2 && /^\d{1,2}$/.test(parts[parts.length - 1])) {
+          edad = parts.pop();
+          name = parts.join(', ');
+        } else if (parts.length >= 2) {
+          name = parts.join(', ');
+        }
+        return {
+          name, edad,
+          hermanos: '',
+          nota: baseNota,
+          conducta: baseCond,
+          asistencia: baseAsis,
+          vive: baseVive,
+          familia: baseFam,
+          afecta: baseAfecta,
+          fortalezas: baseFort,
+          debilidades: 'Ninguna observada.',
+          relacion: 'Mantiene una convivencia respetuosa y colaborativa con sus compañeros.',
+          barrera: 'Ninguna identificada.',
+          apoyo: 'Acompañamiento pedagógico regular.',
+          recomendaciones: baseRec
+        };
+      });
+      renderTable();
+      goStep(3);
+    }
+
+    function applyBulk() {
+      if (!students.length) { alert('Primero carga la lista de estudiantes en el Paso 2.'); return; }
+      const baseNota = document.getElementById('bulk-nota').value;
+      const baseCond = document.getElementById('bulk-conducta').value;
+      const baseAsis = document.getElementById('bulk-asistencia').value;
+      const baseVive = document.getElementById('bulk-vive').value;
+      const baseFam = document.getElementById('bulk-familia').value;
+      const baseAfecta = document.getElementById('bulk-afecta').value;
+      const baseFort = document.getElementById('bulk-fortalezas').value;
+      const baseRec = document.getElementById('bulk-recomendaciones').value;
+      students.forEach(s => {
+        s.nota = baseNota;
+        s.conducta = baseCond;
+        s.asistencia = baseAsis;
+        s.vive = baseVive;
+        s.familia = baseFam;
+        s.afecta = baseAfecta;
+        s.fortalezas = baseFort;
+        s.recomendaciones = baseRec;
+      });
+      renderTable();
+    }
+
+    function renderTable() {
+      document.getElementById('count-students').textContent = students.length;
+      const tbody = document.querySelector('#students-table tbody');
+      tbody.innerHTML = students.map((s, idx) => `
+        <tr>
+          <td>${idx + 1}</td>
+          <td><strong>${s.name}</strong></td>
+          <td><input type="text" style="width:52px" value="${s.edad}" onchange="students[${idx}].edad=this.value"></td>
+          <td>
+            <select onchange="students[${idx}].nota=this.value">
+              <option ${s.nota.startsWith('AD')?'selected':''}>AD - Logro destacado</option>
+              <option ${s.nota.startsWith('A ')?'selected':''}>A - Logro esperado</option>
+              <option ${s.nota.startsWith('B')?'selected':''}>B - En proceso</option>
+              <option ${s.nota.startsWith('C')?'selected':''}>C - En inicio</option>
+            </select>
+          </td>
+          <td>
+            <select onchange="students[${idx}].conducta=this.value">
+              <option ${s.conducta==='AD'?'selected':''}>AD</option>
+              <option ${s.conducta==='A'?'selected':''}>A</option>
+              <option ${s.conducta==='B'?'selected':''}>B</option>
+              <option ${s.conducta==='C'?'selected':''}>C</option>
+            </select>
+          </td>
+          <td>
+            <select onchange="students[${idx}].asistencia=this.value">
+              <option ${s.asistencia==='Siempre'?'selected':''}>Siempre</option>
+              <option ${s.asistencia==='Ocasionalmente'?'selected':''}>Ocasionalmente</option>
+              <option ${s.asistencia==='Casi Nunca'?'selected':''}>Casi Nunca</option>
+            </select>
+          </td>
+          <td><input type="text" value="${s.barrera}" onchange="students[${idx}].barrera=this.value"></td>
+          <td><input type="text" value="${s.recomendaciones}" onchange="students[${idx}].recomendaciones=this.value"></td>
+        </tr>
+      `).join('');
+    }
+
+    function updateSummary() {
+      const sede = document.getElementById('sede').value;
+      const grado = document.getElementById('grado').value;
+      const seccion = document.getElementById('seccion').value;
+      const areas = getSelectedAreas();
+      document.getElementById('summary-box').innerHTML = `
+        <strong>Resumen listo para generar:</strong><br>
+        Sede: <b>${sede}</b> | Aula: <b>${grado} "${seccion}"</b> | Estudiantes: <b>${students.length}</b> | Áreas incluidas: <b>${areas.length}</b>
+      `;
+    }
+
+    function buildFichasHTML() {
+      const sede = document.getElementById('sede').value;
+      const anio = document.getElementById('anio').value;
+      const grado = document.getElementById('grado').value;
+      const seccion = document.getElementById('seccion').value;
+      const tutor = document.getElementById('tutor').value || '_________________________';
+      const areas = getSelectedAreas();
+
+      return students.map(s => `
+        <div class="ficha-page">
+          <div class="ficha-title">
+            <h3>ANEXO N.° 3 – FICHA DE TRAYECTORIA EDUCATIVA DEL ESTUDIANTE</h3>
+            <p>I.E. Emblemática "San Ramón" – ${sede} | Año ${anio} | Sección: "${seccion}"</p>
+          </div>
+          <div class="ficha-sec">I. DATOS GENERALES</div>
+          <table class="ficha-tbl">
+            <tr><td style="width:65%"><b>NOMBRES Y APELLIDOS:</b> ${s.name}</td><td><b>EDAD:</b> ${s.edad || '___'}</td></tr>
+            <tr><td><b>GRADO CURSADO:</b> ${grado} "${seccion}"</td><td><b>N.° HERMANOS / LUGAR:</b> ${s.hermanos || '___'}</td></tr>
+          </table>
+
+          <div class="ficha-sec">II. ESTUDIANTE Y FAMILIA</div>
+          <table class="ficha-tbl">
+            <tr><th style="width:55%">Ítem</th><th>Alternativa / Respuesta</th></tr>
+            <tr><td>El estudiante vive con</td><td>${s.vive}</td></tr>
+            <tr><td>La familia participa de las actividades del aula / escuela</td><td>${s.familia}</td></tr>
+            <tr><td>Existe comunicación fluida entre el docente y la familia</td><td>${s.familia}</td></tr>
+            <tr><td>La situación familiar ha afectado el desenvolvimiento escolar</td><td>${s.afecta}</td></tr>
+            <tr><td>La familia brinda apoyo específico en aprendizaje y comportamiento</td><td>${s.familia}</td></tr>
+          </table>
+
+          <div class="ficha-sec">III. ESTUDIANTE</div>
+          <table class="ficha-tbl">
+            <tr><td style="width:36%"><b>Fortalezas, cualidades o intereses destacados:</b></td><td>${s.fortalezas}</td></tr>
+            <tr><td><b>Debilidades, limitaciones o necesidades:</b></td><td>${s.debilidades}</td></tr>
+            <tr><td><b>Relación con sus compañeros en aula y recreos:</b></td><td>${s.relacion}</td></tr>
+          </table>
+
+          <div class="ficha-sec">IV. ESTUDIANTE Y APRENDIZAJE</div>
+          <table class="ficha-tbl">
+            <tr><th style="width:36%">Área Curricular</th><th>Calificación y descripción de logros</th></tr>
+            ${areas.map(a => `<tr><td>${a}</td><td>${s.nota}</td></tr>`).join('')}
+          </table>
+
+          <div class="ficha-sec">V. REPORTE DE ASISTENCIA Y PUNTUALIDAD</div>
+          <table class="ficha-tbl">
+            <tr><td>Asiste regularmente: <b>${s.asistencia}</b></td><td>Llega puntualmente: <b>${s.asistencia}</b></td><td>Justifica faltas/tardanzas: <b>${s.asistencia}</b></td></tr>
+          </table>
+
+          <div class="ficha-sec">VI. NOTA DE CONDUCTA</div>
+          <table class="ficha-tbl">
+            <tr><td style="width:22%"><b>Nota obtenida:</b> ${s.conducta}</td><td><b>Descripción:</b> Comportamiento acorde a las normas de convivencia escolar.</td></tr>
+          </table>
+
+          <div class="ficha-sec">VII. BARRERAS Y APOYOS EDUCATIVOS</div>
+          <table class="ficha-tbl">
+            <tr><td style="width:36%"><b>Barrera educativa que enfrenta:</b></td><td>${s.barrera}</td></tr>
+            <tr><td><b>Apoyo educativo que requiere:</b></td><td>${s.apoyo}</td></tr>
+          </table>
+
+          <div class="ficha-sec">VIII. RECOMENDACIONES PARA EL NUEVO GRADO</div>
+          <table class="ficha-tbl">
+            <tr><td>${s.recomendaciones}</td></tr>
+          </table>
+
+          <div style="margin-top:26px;text-align:center;font-size:8.6pt;">
+            ___________________________________________<br>
+            <b>Prof. ${tutor}</b><br>
+            Tutor(a) – ${grado} "${seccion}" | ${sede}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function exportPDF() {
+      if (!students.length) { alert('No hay estudiantes cargados.'); return; }
+      document.getElementById('print-area').innerHTML = buildFichasHTML();
+      window.print();
+    }
+
+    function exportWord() {
+      if (!students.length) { alert('No hay estudiantes cargados.'); return; }
+      const sede = document.getElementById('sede').value.replace(/\s+/g, '_');
+      const seccion = document.getElementById('seccion').value.replace(/\s+/g, '_');
+      const content = `
+        <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+        <head><meta charset='utf-8'><title>Anexo 3</title>
+        <style>
+          body { font-family: Calibri, Arial, sans-serif; font-size: 9.5pt; }
+          .ficha-page { page-break-after: always; }
+          .ficha-title { text-align: center; border-bottom: 2px solid #000; padding-bottom: 4px; margin-bottom: 6px; }
+          .ficha-sec { background: #e2e8f0; font-weight: bold; padding: 3px 6px; border: 1px solid #000; margin-top: 6px; }
+          .ficha-tbl { width: 100%; border-collapse: collapse; margin-bottom: 4px; }
+          .ficha-tbl td, .ficha-tbl th { border: 1px solid #000; padding: 3px 5px; vertical-align: top; }
+        </style></head>
+        <body>${buildFichasHTML()}</body></html>`;
+      const blob = new Blob(['\ufeff', content], { type: 'application/msword' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Anexo_3_${sede}_Sec_${seccion}.doc`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+  </script>
+</body>
+</html>

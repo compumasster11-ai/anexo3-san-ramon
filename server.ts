@@ -1,0 +1,495 @@
+import 'dotenv/config';
+import express, { type Request, type Response } from 'express';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { GoogleGenAI } from '@google/genai';
+
+const PORT = Number(process.env.PORT) || 3000;
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+// Upstash Redis REST configuration (server-side secrets only)
+const REDIS_URL = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
+const REDIS_TOKEN = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+const CRON_SECRET = (process.env.CRON_SECRET || '').trim();
+
+const INDEX_KEY = 'sanramon:aulas:index';
+const KEEPALIVE_KEY = 'sanramon:keepalive:last';
+const AULA_PREFIX = 'sanramon:aula:';
+const ID_PATTERN = /^[a-zA-Z0-9_-]{1,80}$/;
+
+function isRedisConfigured(): boolean {
+  if (!REDIS_URL || !REDIS_TOKEN) return false;
+  try {
+    const parsed = new URL(REDIS_URL);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+async function redisCommand<T = unknown>(command: Array<string | number>): Promise<T> {
+  if (!isRedisConfigured()) {
+    throw new Error('UPSTASH_REDIS_NOT_CONFIGURED');
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(REDIS_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${REDIS_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(command),
+      signal: controller.signal,
+    });
+    const data = (await res.json()) as { result?: T; error?: string };
+    if (!res.ok || data.error) {
+      throw new Error(data.error || `Upstash Redis HTTP ${res.status}`);
+    }
+    return data.result as T;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+interface StoredSummary {
+  id: string;
+  sede: string;
+  nivel: string;
+  grado: string;
+  seccion: string;
+  anio: string;
+  tutor: string;
+  studentCount: number;
+  updatedAt: string;
+}
+
+function getSafeString(v: unknown, maxLen = 2000): string {
+  if (typeof v !== 'string') return '';
+  return v.slice(0, maxLen);
+}
+
+function validateCronAuth(req: Request): boolean {
+  if (!CRON_SECRET) return true;
+  const authHeader = req.headers.authorization || '';
+  const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const queryToken = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+  const provided = bearerToken || queryToken;
+  if (!provided) return false;
+  const expectedBuf = Buffer.from(CRON_SECRET, 'utf8');
+  const providedBuf = Buffer.from(provided, 'utf8');
+  if (expectedBuf.length !== providedBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, providedBuf);
+}
+
+// Gemini client initialized lazily from server env
+function getGeminiClient(): GoogleGenAI {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY_NOT_CONFIGURED');
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+}
+
+async function readIndex(): Promise<StoredSummary[]> {
+  const raw = await redisCommand<string | null>(['GET', INDEX_KEY]);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+async function writeIndex(list: StoredSummary[]): Promise<void> {
+  await redisCommand(['SET', INDEX_KEY, JSON.stringify(list)]);
+}
+
+async function startServer(): Promise<void> {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '5mb' }));
+
+  // Lightweight health endpoint (useful for monitoring)
+  app.get('/api/health', async (_req: Request, res: Response) => {
+    const configured = isRedisConfigured();
+    let redisConnected = false;
+    let redisError: string | null = null;
+    if (configured) {
+      try {
+        const pong = await redisCommand<string>(['PING']);
+        redisConnected = pong === 'PONG';
+      } catch (err) {
+        redisError = err instanceof Error ? err.message : 'Error al conectar con Upstash Redis';
+      }
+    }
+    res.json({
+      ok: true,
+      service: 'generador-anexo-3-san-ramon',
+      timestamp: new Date().toISOString(),
+      uptimeSeconds: Math.round(process.uptime()),
+      redisConfigured: configured,
+      redisConnected,
+      redisError,
+    });
+  });
+
+  // Full status endpoint for UI sync panel
+  app.get('/api/status', async (_req: Request, res: Response) => {
+    const configured = isRedisConfigured();
+    let redisConnected = false;
+    let redisError: string | null = null;
+    let lastKeepalive: { timestamp: string; source: string } | null = null;
+
+    if (configured) {
+      try {
+        const pong = await redisCommand<string>(['PING']);
+        redisConnected = pong === 'PONG';
+        const rawKeepalive = await redisCommand<string | null>(['GET', KEEPALIVE_KEY]);
+        if (rawKeepalive) {
+          lastKeepalive = JSON.parse(rawKeepalive);
+        }
+      } catch (err) {
+        redisError = err instanceof Error ? err.message : 'Error de conexión con Upstash Redis';
+      }
+    }
+
+    res.json({
+      ok: true,
+      service: 'generador-anexo-3-san-ramon',
+      timestamp: new Date().toISOString(),
+      uptimeSeconds: Math.round(process.uptime()),
+      redisConfigured: configured,
+      redisConnected,
+      redisError,
+      lastKeepalive,
+      cronSecretConfigured: Boolean(CRON_SECRET),
+      aiConfigured: Boolean((process.env.GEMINI_API_KEY || '').trim()),
+    });
+  });
+
+  // cron-job.org keep-alive endpoint: wakes app server & keeps Upstash free-tier active
+  app.get('/api/cron/keepalive', async (req: Request, res: Response) => {
+    if (!validateCronAuth(req)) {
+      res.status(401).json({ ok: false, error: 'Token de cron inválido o ausente.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const userAgent = String(req.headers['user-agent'] || 'cron');
+    const source = userAgent.toLowerCase().includes('cron-job') ? 'cron-job.org' : 'http-ping';
+
+    if (!isRedisConfigured()) {
+      res.json({
+        ok: true,
+        awake: true,
+        redisConnected: false,
+        message: 'Servidor activo. Configura UPSTASH_REDIS_REST_URL y UPSTASH_REDIS_REST_TOKEN para activar el ping a Redis.',
+        timestamp: now,
+      });
+      return;
+    }
+
+    try {
+      const pong = await redisCommand<string>(['PING']);
+      const payload = { timestamp: now, source };
+      // 7-day TTL keeps the key alive without accumulating stale data
+      await redisCommand(['SET', KEEPALIVE_KEY, JSON.stringify(payload), 'EX', 604800]);
+      res.json({
+        ok: true,
+        awake: true,
+        redisConnected: pong === 'PONG',
+        lastKeepalive: payload,
+      });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        awake: true,
+        redisConnected: false,
+        error: err instanceof Error ? err.message : 'No se pudo hacer ping a Upstash Redis.',
+        timestamp: now,
+      });
+    }
+  });
+
+  // List all saved classrooms from Upstash Redis
+  app.get('/api/aulas', async (_req: Request, res: Response) => {
+    if (!isRedisConfigured()) {
+      res.status(503).json({
+        ok: false,
+        code: 'REDIS_NOT_CONFIGURED',
+        error: 'Upstash Redis no está configurado en las variables de entorno del servidor.',
+      });
+      return;
+    }
+    try {
+      const aulas = await readIndex();
+      aulas.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+      res.json({ ok: true, aulas });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Error al listar aulas en Upstash Redis.',
+      });
+    }
+  });
+
+  // Load a specific classroom from Upstash Redis
+  app.get('/api/aulas/:id', async (req: Request, res: Response) => {
+    const id = String(req.params.id || '');
+    if (!ID_PATTERN.test(id)) {
+      res.status(400).json({ ok: false, error: 'Identificador de aula inválido.' });
+      return;
+    }
+    if (!isRedisConfigured()) {
+      res.status(503).json({
+        ok: false,
+        code: 'REDIS_NOT_CONFIGURED',
+        error: 'Upstash Redis no está configurado.',
+      });
+      return;
+    }
+    try {
+      const raw = await redisCommand<string | null>(['GET', `${AULA_PREFIX}${id}`]);
+      if (!raw) {
+        res.status(404).json({ ok: false, error: 'Aula no encontrada en Upstash Redis.' });
+        return;
+      }
+      const aula = JSON.parse(raw);
+      res.json({ ok: true, aula });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Error al leer el aula desde Upstash Redis.',
+      });
+    }
+  });
+
+  // Save/update a classroom in Upstash Redis
+  app.put('/api/aulas/:id', async (req: Request, res: Response) => {
+    const id = String(req.params.id || '');
+    if (!ID_PATTERN.test(id)) {
+      res.status(400).json({ ok: false, error: 'Identificador de aula inválido.' });
+      return;
+    }
+    if (!isRedisConfigured()) {
+      res.status(503).json({
+        ok: false,
+        code: 'REDIS_NOT_CONFIGURED',
+        error: 'Upstash Redis no está configurado.',
+      });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown>;
+    if (!body || typeof body !== 'object' || !body.config || !Array.isArray(body.students)) {
+      res.status(400).json({ ok: false, error: 'Estructura de aula inválida.' });
+      return;
+    }
+
+    if (body.students.length > 250) {
+      res.status(400).json({ ok: false, error: 'El máximo permitido por aula es 250 estudiantes.' });
+      return;
+    }
+
+    const cfg = body.config as Record<string, unknown>;
+    const updatedAt = new Date().toISOString();
+    const record = {
+      id,
+      config: body.config,
+      students: body.students,
+      updatedAt,
+    };
+
+    const summary: StoredSummary = {
+      id,
+      sede: getSafeString(cfg.sede, 80) || 'Sede La Recoleta',
+      nivel: getSafeString(cfg.nivel, 40) || 'Secundaria',
+      grado: getSafeString(cfg.grado, 60) || '3.° de Secundaria',
+      seccion: getSafeString(cfg.seccion, 20) || 'A',
+      anio: getSafeString(cfg.anio, 12) || '2026',
+      tutor: getSafeString(cfg.tutor, 120),
+      studentCount: body.students.length,
+      updatedAt,
+    };
+
+    try {
+      await redisCommand(['SET', `${AULA_PREFIX}${id}`, JSON.stringify(record)]);
+      const index = await readIndex();
+      const filtered = index.filter((item) => item.id !== id);
+      filtered.unshift(summary);
+      await writeIndex(filtered.slice(0, 100));
+      res.json({ ok: true, id, updatedAt, summary });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Error al guardar en Upstash Redis.',
+      });
+    }
+  });
+
+  // Delete a saved classroom from Upstash Redis
+  app.delete('/api/aulas/:id', async (req: Request, res: Response) => {
+    const id = String(req.params.id || '');
+    if (!ID_PATTERN.test(id)) {
+      res.status(400).json({ ok: false, error: 'Identificador de aula inválido.' });
+      return;
+    }
+    if (!isRedisConfigured()) {
+      res.status(503).json({
+        ok: false,
+        code: 'REDIS_NOT_CONFIGURED',
+        error: 'Upstash Redis no está configurado.',
+      });
+      return;
+    }
+    try {
+      await redisCommand(['DEL', `${AULA_PREFIX}${id}`]);
+      const index = await readIndex();
+      const next = index.filter((item) => item.id !== id);
+      await writeIndex(next);
+      res.json({ ok: true, deletedId: id });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Error al eliminar el aula en Upstash Redis.',
+      });
+    }
+  });
+
+  // Server-side Gemini AI drafting for an individual student's Anexo N.° 3 narrative
+  app.post('/api/ai/redactar', async (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown>;
+    const studentName = getSafeString(body?.studentName, 140).trim();
+    const grado = getSafeString(body?.grado, 60).trim() || 'Secundaria';
+    const nivel = getSafeString(body?.nivel, 40).trim() || 'Secundaria';
+    const contexto = getSafeString(body?.contexto, 1000).trim();
+    const notaGeneral = getSafeString(body?.notaGeneral, 4).trim() || 'A';
+    const conducta = getSafeString(body?.conducta, 4).trim() || 'A';
+    const areas = Array.isArray(body?.areas)
+      ? body.areas.filter((a): a is string => typeof a === 'string').slice(0, 14)
+      : [];
+
+    if (!studentName) {
+      res.status(400).json({ ok: false, error: 'Falta el nombre del estudiante.' });
+      return;
+    }
+
+    try {
+      const ai = getGeminiClient();
+      const prompt = `Redacta en español formal pedagógico peruano (MINEDU, Anexo N.° 3 - Ficha de Trayectoria Educativa) los textos personalizados para un estudiante de ${grado} (${nivel}).
+Estudiante: ${studentName}
+Nivel de logro predominante: ${notaGeneral}
+Conducta: ${conducta}
+Áreas evaluadas: ${areas.join(', ') || 'Áreas generales'}
+Notas del docente: ${contexto || 'Sin observaciones adicionales; redacta un perfil equilibrado, respetuoso y constructivo.'}
+
+Reglas:
+- Usa viñetas breves iniciadas con "• " separadas por salto de línea en fortalezas, debilidades y recomendaciones.
+- Redacción respetuosa, objetiva, sin diagnósticos médicos ni juicios negativos.
+- En "areasDescripciones" devuelve una descripción breve (1 oración clara) por cada área indicada.`;
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        input: prompt,
+        system_instruction:
+          'Eres un especialista pedagógico del MINEDU en Perú que redacta Fichas de Trayectoria Educativa (Anexo N.° 3, RM N.° 751-2026-MINEDU) con rigor, empatía y lenguaje profesional.',
+        store: false,
+        generation_config: { thinking_level: 'low' },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              fortalezas: { type: 'string' },
+              debilidades: { type: 'string' },
+              relacionCompaneros: { type: 'string' },
+              conductaDescripcion: { type: 'string' },
+              barreraEducativa: { type: 'string' },
+              apoyoRequerido: { type: 'string' },
+              recomendaciones: { type: 'string' },
+              areasDescripciones: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    area: { type: 'string' },
+                    descripcion: { type: 'string' },
+                  },
+                  required: ['area', 'descripcion'],
+                },
+              },
+            },
+            required: [
+              'fortalezas',
+              'debilidades',
+              'relacionCompaneros',
+              'conductaDescripcion',
+              'barreraEducativa',
+              'apoyoRequerido',
+              'recomendaciones',
+              'areasDescripciones',
+            ],
+          },
+        },
+      });
+
+      const rawText = interaction.output_text?.trim();
+      if (!rawText) {
+        res.status(502).json({ ok: false, error: 'El servicio de IA no devolvió contenido.' });
+        return;
+      }
+
+      const parsed = JSON.parse(rawText);
+      res.json({ ok: true, draft: parsed });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Error al redactar con IA.';
+      if (message === 'GEMINI_API_KEY_NOT_CONFIGURED') {
+        res.status(503).json({
+          ok: false,
+          error: 'GEMINI_API_KEY no está configurada en Settings > Secrets.',
+        });
+        return;
+      }
+      res.status(502).json({ ok: false, error: message });
+    }
+  });
+
+  // Frontend mounting (Vite middleware in dev, static dist in prod)
+  if (!IS_PROD) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir));
+      app.get('*', (_req: Request, res: Response) => {
+        res.sendFile(path.join(distDir, 'index.html'));
+      });
+    }
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(
+      `[Anexo 3 San Ramón] Servidor escuchando en http://0.0.0.0:${PORT} | Redis: ${
+        isRedisConfigured() ? 'configurado' : 'pendiente de variables'
+      }`
+    );
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Error fatal al iniciar el servidor:', err);
+  process.exit(1);
+});

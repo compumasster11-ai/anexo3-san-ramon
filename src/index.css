@@ -1,0 +1,140 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-navy-950: #091B3A;
+  --color-navy-900: #0F2957;
+  --color-navy-800: #163A77;
+  --color-royal-700: #1D4ED8;
+  --color-royal-600: #2563EB;
+  --color-royal-50: #EFF6FF;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: #F6F8FB;
+    color: #0F172A;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Official A4 Sheet preview on screen */
+.anexo-sheet {
+  background: #ffffff;
+  color: #111827;
+  font-family: Calibri, "DM Sans", Arial, sans-serif;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+
+.anexo-sheet table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.anexo-sheet th,
+.anexo-sheet td {
+  border: 1px solid #1e293b;
+  vertical-align: top;
+}
+
+/* Print Styles — Dedicated A4 1-student-per-page layout */
+#print-root {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 0.9cm 1.1cm;
+  }
+
+  html, body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  #app-shell {
+    display: none !important;
+  }
+
+  #print-root {
+    display: block !important;
+    width: 100% !important;
+  }
+
+  .print-ficha-page {
+    page-break-after: always;
+    break-after: page;
+    font-family: Calibri, Arial, sans-serif;
+    color: #000000;
+    font-size: 8.6pt;
+    line-height: 1.26;
+    padding: 0;
+  }
+
+  .print-ficha-page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  .print-ficha-sec {
+    background: #e2e8f0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .print-ficha-tbl {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 5px;
+  }
+
+  .print-ficha-tbl th,
+  .print-ficha-tbl td {
+    border: 1px solid #000000 !important;
+    padding: 3px 5px !important;
+    vertical-align: top !important;
+  }
+}
+
+/* Subtle scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

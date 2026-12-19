@@ -1,0 +1,546 @@
+import type {
+  BulkProfilePayload,
+  ClassroomConfig,
+  ClassroomData,
+  ComprensionLectoraOption,
+  FrecuenciaItem,
+  NivelEducativo,
+  NivelLogro,
+  StudentRecord,
+} from '../types';
+
+export const SEDES = ['Sede La Recoleta', 'Sede Chontapaccha'] as const;
+
+export const NIVELES: NivelEducativo[] = ['Inicial', 'Primaria', 'Secundaria'];
+
+export const GRADOS_POR_NIVEL: Record<NivelEducativo, string[]> = {
+  Inicial: ['3 años', '4 años', '5 años'],
+  Primaria: [
+    '1.° de Primaria',
+    '2.° de Primaria',
+    '3.° de Primaria',
+    '4.° de Primaria',
+    '5.° de Primaria',
+    '6.° de Primaria',
+  ],
+  Secundaria: [
+    '1.° de Secundaria',
+    '2.° de Secundaria',
+    '3.° de Secundaria',
+    '4.° de Secundaria',
+    '5.° de Secundaria',
+  ],
+};
+
+export const AREAS_POR_NIVEL: Record<NivelEducativo, string[]> = {
+  Inicial: [
+    'Personal Social',
+    'Psicomotriz',
+    'Comunicación',
+    'Matemática',
+    'Ciencia y Tecnología',
+    'Castellano como segunda lengua',
+  ],
+  Primaria: [
+    'Matemática',
+    'Comunicación',
+    'Personal Social',
+    'Ciencia y Tecnología',
+    'Arte y Cultura',
+    'Educación Física',
+    'Educación Religiosa',
+    'Inglés',
+  ],
+  Secundaria: [
+    'Matemática',
+    'Comunicación',
+    'Ciencias Sociales',
+    'Desarrollo Personal, Ciudadanía y Cívica',
+    'Ciencia y Tecnología',
+    'Inglés',
+    'Arte y Cultura',
+    'Educación Física',
+    'Educación para el Trabajo',
+    'Educación Religiosa',
+  ],
+};
+
+export const NOTA_LABELS: Record<NivelLogro, string> = {
+  AD: 'AD - Logro destacado',
+  A: 'A - Logro esperado',
+  B: 'B - En proceso',
+  C: 'C - En inicio',
+};
+
+export const AREA_DESCRIPTIONS: Record<string, Record<NivelLogro, string>> = {
+  Matemática: {
+    AD: 'Resuelve problemas complejos con autonomía, argumenta estrategias y propone modelos matemáticos en situaciones reales.',
+    A: 'Representa relaciones y resuelve problemas con números racionales, regularidades y formas geométricas de manera pertinente.',
+    B: 'Comprende el enunciado de los problemas y plantea estrategias básicas, requiriendo acompañamiento en la justificación de sus procedimientos.',
+    C: 'Requiere apoyo continuo para interpretar datos, seleccionar operaciones básicas y verificar resultados en problemas cotidianos.',
+  },
+  Comunicación: {
+    AD: 'Lee comprensivamente diversos tipos de texto evaluando intención y contexto; redacta textos coherentes y expone con solvencia.',
+    A: 'Identifica información relevante e ideas principales en textos escritos; produce textos claros respetando la estructura y ortografía.',
+    B: 'Obtiene información explícita en textos sencillos y redacta ideas breves, pero requiere reforzar coherencia y uso de conectores.',
+    C: 'Presenta dificultades para inferir el propósito de los textos y organizar párrafos coherentes; requiere lectura guiada frecuente.',
+  },
+  'Ciencias Sociales': {
+    AD: 'Analiza críticamente procesos históricos y problemáticas territoriales usando diversas fuentes con rigor argumentativo.',
+    A: 'Explica hechos históricos, procesos geográficos y económicos vinculándolos con el contexto local y nacional.',
+    B: 'Reconoce hechos principales y ubicaciones geográficas, aunque requiere guía para comparar fuentes y argumentar causas.',
+    C: 'Necesita acompañamiento permanente para secuenciar procesos históricos y comprender relaciones básicas del espacio geográfico.',
+  },
+  'Desarrollo Personal, Ciudadanía y Cívica': {
+    AD: 'Demuestra liderazgo ético, autorregulación emocional y promueve acuerdos democráticos en favor del bien común.',
+    A: 'Construye su identidad con respeto, dialoga asertivamente y cumple las normas de convivencia escolar.',
+    B: 'Reconoce sus emociones y deberes ciudadanos, aunque en ocasiones requiere orientación para resolver conflictos con empatía.',
+    C: 'Requiere acompañamiento cercano para autorregular sus emociones y participar activamente en acuerdos de convivencia.',
+  },
+  'Ciencia y Tecnología': {
+    AD: 'Diseña indagaciones rigurosas, formula hipótesis verificables y explica fenómenos científicos con vocabulario preciso.',
+    A: 'Formula preguntas investigables, recoge evidencias en experiencias guiadas y explica conceptos científicos básicos.',
+    B: 'Identifica variables observables y describe fenómenos cotidianos, requiriendo apoyo para interpretar datos y elaborar conclusiones.',
+    C: 'Necesita guía directa para seguir procedimientos de indagación y relacionar causas con efectos en fenómenos naturales.',
+  },
+  Inglés: {
+    AD: 'Comprende y produce diálogos y textos breves con fluidez, vocabulario variado y pronunciación adecuada al grado.',
+    A: 'Identifica información específica en textos sencillos y elabora oraciones coherentes usando estructuras básicas del idioma.',
+    B: 'Reconoce vocabulario cotidiano y frases familiares, necesitando práctica adicional en comprensión auditiva y escritura.',
+    C: 'Requiere refuerzo sistemático de vocabulario esencial y estructuras simples para comprender consignas básicas.',
+  },
+  'Arte y Cultura': {
+    AD: 'Crea propuestas artísticas originales integrando diversos lenguajes y valora críticamente manifestaciones culturales locales.',
+    A: 'Aplica técnicas artísticas con creatividad y aprecia las expresiones culturales de Cajamarca y del país.',
+    B: 'Participa en proyectos creativos siguiendo indicaciones, con margen para profundizar su expresión personal.',
+    C: 'Requiere motivación constante y guía paso a paso para concluir producciones artísticas y expresarse con seguridad.',
+  },
+  'Educación Física': {
+    AD: 'Domina habilidades motrices, lidera actividades grupales y promueve hábitos saludables con juego limpio.',
+    A: 'Ejecuta actividades físicas con coordinación, respeta reglas de juego y cuida su bienestar corporal.',
+    B: 'Participa en las rutinas motrices y juegos colectivos, aunque requiere constancia para mejorar resistencia y coordinación.',
+    C: 'Necesita motivación y ejercicios graduales para participar de manera activa y segura en las sesiones.',
+  },
+  'Educación para el Trabajo': {
+    AD: 'Desarrolla propuestas de emprendimiento viables, gestiona recursos con eficiencia y trabaja en equipo con iniciativa.',
+    A: 'Planifica y ejecuta proyectos productivos básicos demostrando responsabilidad en el uso de herramientas y materiales.',
+    B: 'Cumple tareas asignadas dentro del equipo, requiriendo acompañamiento para organizar cronogramas y prototipos.',
+    C: 'Necesita seguimiento cercano para comprender las etapas de un proyecto y sostener su participación en equipo.',
+  },
+  'Educación Religiosa': {
+    AD: 'Reflexiona con profundidad sobre valores éticos y espirituales, evidenciando solidaridad activa en la comunidad educativa.',
+    A: 'Comprende y practica valores de respeto, empatía y solidaridad en su convivencia diaria.',
+    B: 'Participa en espacios de reflexión y reconoce valores básicos, requiriendo acompañamiento para llevarlos a la práctica.',
+    C: 'Necesita acompañamiento orientador para interiorizar normas de respeto y actitudes solidarias.',
+  },
+  'Personal Social': {
+    AD: 'Actúa con autonomía, expresa sus emociones adecuadamente y promueve la convivencia armónica en el aula.',
+    A: 'Reconoce sus cualidades, respeta normas acordadas y convive positivamente con sus compañeros.',
+    B: 'Requiere recordatorios ocasionales para compartir materiales, escuchar turnos y manejar frustraciones.',
+    C: 'Necesita acompañamiento afectivo constante para integrarse al grupo y seguir acuerdos básicos.',
+  },
+  Psicomotriz: {
+    AD: 'Realiza movimientos coordinados con equilibrio, precisión y seguridad en actividades lúdicas y gráficas.',
+    A: 'Explora sus posibilidades motrices con autonomía y mantiene buena coordinación en juegos y trazos.',
+    B: 'Avanza en coordinación motora gruesa y fina, requiriendo ejercicios guiados de equilibrio y precisión.',
+    C: 'Necesita actividades psicomotoras personalizadas y apoyo cercano para ganar confianza corporal.',
+  },
+  'Castellano como segunda lengua': {
+    AD: 'Se comunica oralmente con fluidez en diversas situaciones cotidianas del entorno escolar.',
+    A: 'Comprende consignas usuales y responde con claridad utilizando expresiones cotidianas.',
+    B: 'Entiende indicaciones frecuentes y utiliza palabras clave, requiriendo mayor práctica oral.',
+    C: 'Requiere acompañamiento visual y repetición pausada para incorporar vocabulario básico.',
+  },
+};
+
+export function getAreaDefaultDescription(area: string, nota: NivelLogro): string {
+  const byArea = AREA_DESCRIPTIONS[area];
+  if (byArea && byArea[nota]) return byArea[nota];
+  if (nota === 'AD') return 'Demuestra dominio sobresaliente de las competencias del área, aplicando sus aprendizajes con autonomía y creatividad.';
+  if (nota === 'A') return 'Alcanza los aprendizajes esperados del grado, aplicando conocimientos y habilidades de forma pertinente.';
+  if (nota === 'B') return 'Muestra avances en las competencias del área, requiriendo acompañamiento pedagógico para consolidar sus logros.';
+  return 'Evidencia progreso inicial en el área; requiere apoyo continuo y estrategias diferenciadas.';
+}
+
+export const BULK_PROFILE_PRESETS: Record<NivelLogro, BulkProfilePayload> = {
+  AD: {
+    nota: 'AD',
+    comprensionLectora: 'Logrado',
+    conductaNota: 'AD',
+    conductaPuntaje: '18',
+    conductaDescripcion: 'Evidencia un comportamiento ejemplar, iniciativa positiva y respeto constante hacia la comunidad educativa.',
+    asistencia: 'Siempre',
+    viveCon: 'Madre y Padre',
+    participacionFamilia: 'Siempre',
+    comunicacionFamilia: 'Siempre',
+    apoyoFamilia: 'Siempre',
+    situacionAfecta: 'No ha sido afectado',
+    fortalezas:
+      '• Demuestra alto compromiso académico, autonomía y responsabilidad en sus deberes.\n• Lidera positivamente el trabajo colaborativo y contribuye a un clima de respeto.\n• Muestra curiosidad intelectual y participa con argumentos sólidos en clase.',
+    debilidades:
+      '• No presenta necesidades emocionales, físicas ni de aprendizaje que requieran atención especial.\n• Se sugiere proponer retos de mayor profundidad para sostener su motivación.',
+    relacionCompaneros:
+      '• Mantiene una convivencia armónica, solidaria y respetuosa con todos sus compañeros en el aula y en los recreos.',
+    barreraEducativa: 'Ninguna identificada.',
+    apoyoRequerido: 'Enriquecimiento pedagógico y actividades de liderazgo estudiantil.',
+    recomendaciones:
+      '• Continuar estimulando su autonomía, pensamiento crítico y participación en proyectos interdisciplinarios.\n• Fortalecer sus habilidades de liderazgo y trabajo en equipo durante el nuevo grado.',
+    usarDescripcionPorArea: true,
+  },
+  A: {
+    nota: 'A',
+    comprensionLectora: 'Logrado',
+    conductaNota: 'A',
+    conductaPuntaje: '16',
+    conductaDescripcion: 'Comportamiento adecuado, acorde a las normas de convivencia escolar acordadas en el aula.',
+    asistencia: 'Siempre',
+    viveCon: 'Madre y Padre',
+    participacionFamilia: 'Siempre',
+    comunicacionFamilia: 'Siempre',
+    apoyoFamilia: 'Siempre',
+    situacionAfecta: 'No ha sido afectado',
+    fortalezas:
+      '• Mantiene en orden sus cuadernos y cumple oportunamente con las actividades asignadas.\n• Su actitud solidaria y respetuosa contribuye a la buena convivencia del grupo.\n• Estas fortalezas constituyen una base sólida para afrontar el siguiente grado.',
+    debilidades:
+      '• No presenta necesidades emocionales, físicas ni de aprendizaje que requieran atención especial.\n• No requiere apoyos adicionales a los brindados regularmente en el aula.\n• Se sugiere seguir estimulando su autonomía y expresión oral.',
+    relacionCompaneros:
+      '• Mantiene una relación respetuosa y colaborativa con sus compañeros en el aula, los recreos y las actividades institucionales.',
+    barreraEducativa: 'Ninguna identificada.',
+    apoyoRequerido: 'Acompañamiento pedagógico regular en el aula.',
+    recomendaciones:
+      '• Consolidar hábitos de estudio autónomo y planificación del tiempo escolar.\n• Fomentar su participación activa en debates, exposiciones y actividades colaborativas.',
+    usarDescripcionPorArea: true,
+  },
+  B: {
+    nota: 'B',
+    comprensionLectora: 'En proceso',
+    conductaNota: 'A',
+    conductaPuntaje: '14',
+    conductaDescripcion: 'Muestra trato respetuoso, aunque requiere recordatorios ocasionales para sostener la atención y normas del aula.',
+    asistencia: 'Ocasionalmente',
+    viveCon: 'Madre y Padre',
+    participacionFamilia: 'Ocasionalmente',
+    comunicacionFamilia: 'Ocasionalmente',
+    apoyoFamilia: 'Ocasionalmente',
+    situacionAfecta: 'No ha sido afectado',
+    fortalezas:
+      '• Participa con disposición cuando recibe orientación cercana del docente.\n• Muestra trato cordial hacia sus compañeros y acepta retroalimentación constructiva.',
+    debilidades:
+      '• Requiere reforzar hábitos de organización escolar y entrega puntual de actividades.\n• Necesita seguimiento en la comprensión de consignas extensas y resolución autónoma.',
+    relacionCompaneros:
+      '• Se integra gradualmente al grupo; responde favorablemente al trabajo en parejas o equipos pequeños.',
+    barreraEducativa: 'Ritmo de aprendizaje que requiere retroalimentación paso a paso y refuerzo de hábitos de estudio.',
+    apoyoRequerido: 'Acompañamiento pedagógico focalizado, rúbricas claras y mayor comunicación con la familia.',
+    recomendaciones:
+      '• Establecer un horario de estudio en casa supervisado por la familia.\n• Brindar retroalimentación formativa frecuente y dividir tareas complejas en pasos concretos.\n• Programar reuniones periódicas de seguimiento con el PPFF.',
+    usarDescripcionPorArea: true,
+  },
+  C: {
+    nota: 'C',
+    comprensionLectora: 'En inicio',
+    conductaNota: 'B',
+    conductaPuntaje: '12',
+    conductaDescripcion: 'Requiere acompañamiento constante para mantener la concentración y cumplir con los acuerdos de convivencia.',
+    asistencia: 'Ocasionalmente',
+    viveCon: 'Madre y Padre',
+    participacionFamilia: 'Casi Nunca',
+    comunicacionFamilia: 'Ocasionalmente',
+    apoyoFamilia: 'Casi Nunca',
+    situacionAfecta: 'Sí, en relación con sus aprendizajes',
+    fortalezas:
+      '• Demuestra receptividad afectiva cuando se le brinda trato cercano e individualizado.\n• Muestra avances en actividades prácticas y visuales.',
+    debilidades:
+      '• Presenta vacíos previos en competencias básicas de lectura y resolución de problemas.\n• Requiere apoyo continuo para iniciar y culminar actividades de forma independiente.',
+    relacionCompaneros:
+      '• Requiere mediación docente ocasional para participar activamente en dinámicas grupales y expresar sus ideas.',
+    barreraEducativa: 'Brecha en competencias básicas previas y escaso acompañamiento escolar en el hogar.',
+    apoyoRequerido: 'Plan de refuerzo escolar individualizado, material concreto/visual y compromiso formal con la familia.',
+    recomendaciones:
+      '• Derivar al programa de refuerzo escolar desde el inicio del periodo lectivo.\n• Implementar adaptaciones metodológicas y seguimiento semanal de asistencia y evidencias.\n• Coordinar activamente con el área de Tutoría y el PPFF.',
+    usarDescripcionPorArea: true,
+  },
+};
+
+export function createStudentId(index: number): string {
+  return `est_${Date.now().toString(36)}_${index}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function createStudentFromProfile(
+  name: string,
+  edad: string,
+  areas: string[],
+  profile: BulkProfilePayload,
+  index: number,
+  hermanos = '',
+  contacto = ''
+): StudentRecord {
+  const areasLogros: Record<string, { nota: NivelLogro; descripcion: string }> = {};
+  for (const area of areas) {
+    areasLogros[area] = {
+      nota: profile.nota,
+      descripcion: profile.usarDescripcionPorArea
+        ? getAreaDefaultDescription(area, profile.nota)
+        : `Alcanza nivel ${profile.nota}.`,
+    };
+  }
+  return {
+    id: createStudentId(index),
+    name: name.trim(),
+    edad: edad.trim(),
+    hermanos: hermanos.trim(),
+    contacto: contacto.trim(),
+    viveCon: profile.viveCon,
+    viveConObs:
+      profile.viveCon === 'Madre y Padre'
+        ? 'Vive con su madre y su padre.'
+        : `Vive con: ${profile.viveCon}.`,
+    participacionFamilia: profile.participacionFamilia,
+    participacionObs:
+      profile.participacionFamilia === 'Siempre'
+        ? 'Asiste y participa activamente en la vida escolar.'
+        : profile.participacionFamilia === 'Ocasionalmente'
+        ? 'Participa en algunas convocatorias del aula.'
+        : 'Poca participación en reuniones y actividades.',
+    comunicacionFamilia: profile.comunicacionFamilia,
+    comunicacionObs:
+      profile.comunicacionFamilia === 'Siempre'
+        ? 'Comunicación fluida durante el año escolar.'
+        : 'Se sugiere fortalecer canales de comunicación.',
+    situacionAfecta: profile.situacionAfecta,
+    situacionAfectaObs:
+      profile.situacionAfecta === 'No ha sido afectado'
+        ? 'No se observaron situaciones que afecten su desempeño.'
+        : 'Requiere seguimiento y contención socioemocional.',
+    apoyoFamilia: profile.apoyoFamilia,
+    apoyoFamiliaObs:
+      profile.apoyoFamilia === 'Siempre'
+        ? 'Acompaña su aprendizaje en casa.'
+        : 'Requiere mayor supervisión de tareas en el hogar.',
+    fortalezas: profile.fortalezas,
+    debilidades: profile.debilidades,
+    relacionCompaneros: profile.relacionCompaneros,
+    comprensionLectora: profile.comprensionLectora,
+    areasLogros,
+    asisteRegularmente: profile.asistencia,
+    asisteObs:
+      profile.asistencia === 'Siempre'
+        ? 'Registra asistencia completa o casi completa.'
+        : 'Presenta inasistencias esporádicas que requieren seguimiento.',
+    llegaPuntualmente: profile.asistencia,
+    puntualObs:
+      profile.asistencia === 'Siempre'
+        ? 'Sin dificultades de puntualidad.'
+        : 'Se recomienda reforzar el ingreso puntual.',
+    justificaFaltas: profile.asistencia,
+    justificaObs:
+      profile.asistencia === 'Siempre'
+        ? 'Justifica oportunamente cuando es necesario.'
+        : 'Se solicita justificar oportunamente las inasistencias.',
+    conductaNota: profile.conductaNota,
+    conductaPuntaje: profile.conductaPuntaje,
+    conductaDescripcion: profile.conductaDescripcion,
+    barreraEducativa: profile.barreraEducativa,
+    apoyoRequerido: profile.apoyoRequerido,
+    recomendaciones: profile.recomendaciones,
+    personalizado: false,
+  };
+}
+
+export function applyProfileToStudent(
+  student: StudentRecord,
+  areas: string[],
+  profile: BulkProfilePayload
+): StudentRecord {
+  const updatedAreas: Record<string, { nota: NivelLogro; descripcion: string }> = {};
+  for (const area of areas) {
+    updatedAreas[area] = {
+      nota: profile.nota,
+      descripcion: profile.usarDescripcionPorArea
+        ? getAreaDefaultDescription(area, profile.nota)
+        : `Nivel ${NOTA_LABELS[profile.nota]}.`,
+    };
+  }
+  return {
+    ...student,
+    viveCon: profile.viveCon,
+    viveConObs:
+      profile.viveCon === 'Madre y Padre'
+        ? 'Vive con su madre y su padre.'
+        : `Vive con: ${profile.viveCon}.`,
+    participacionFamilia: profile.participacionFamilia,
+    participacionObs:
+      profile.participacionFamilia === 'Siempre'
+        ? 'Asiste y participa activamente en la vida escolar.'
+        : profile.participacionFamilia === 'Ocasionalmente'
+        ? 'Participa en algunas convocatorias del aula.'
+        : 'Poca participación en reuniones y actividades.',
+    comunicacionFamilia: profile.comunicacionFamilia,
+    comunicacionObs:
+      profile.comunicacionFamilia === 'Siempre'
+        ? 'Comunicación fluida durante el año escolar.'
+        : 'Se sugiere fortalecer canales de comunicación.',
+    situacionAfecta: profile.situacionAfecta,
+    situacionAfectaObs:
+      profile.situacionAfecta === 'No ha sido afectado'
+        ? 'No se observaron situaciones que afecten su desempeño.'
+        : 'Requiere seguimiento y contención socioemocional.',
+    apoyoFamilia: profile.apoyoFamilia,
+    apoyoFamiliaObs:
+      profile.apoyoFamilia === 'Siempre'
+        ? 'Acompaña su aprendizaje en casa.'
+        : 'Requiere mayor supervisión de tareas en el hogar.',
+    fortalezas: profile.fortalezas,
+    debilidades: profile.debilidades,
+    relacionCompaneros: profile.relacionCompaneros,
+    comprensionLectora: profile.comprensionLectora,
+    areasLogros: updatedAreas,
+    asisteRegularmente: profile.asistencia,
+    asisteObs:
+      profile.asistencia === 'Siempre'
+        ? 'Registra asistencia completa o casi completa.'
+        : 'Presenta inasistencias esporádicas que requieren seguimiento.',
+    llegaPuntualmente: profile.asistencia,
+    puntualObs:
+      profile.asistencia === 'Siempre'
+        ? 'Sin dificultades de puntualidad.'
+        : 'Se recomienda reforzar el ingreso puntual.',
+    justificaFaltas: profile.asistencia,
+    justificaObs:
+      profile.asistencia === 'Siempre'
+        ? 'Justifica oportunamente cuando es necesario.'
+        : 'Se solicita justificar oportunamente las inasistencias.',
+    conductaNota: profile.conductaNota,
+    conductaPuntaje: profile.conductaPuntaje,
+    conductaDescripcion: profile.conductaDescripcion,
+    barreraEducativa: profile.barreraEducativa,
+    apoyoRequerido: profile.apoyoRequerido,
+    recomendaciones: profile.recomendaciones,
+    personalizado: false,
+  };
+}
+
+export function slugifyClassroomId(config: ClassroomConfig): string {
+  const clean = (s: string) =>
+    s
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  const id = `${clean(config.sede)}_${clean(config.anio)}_${clean(config.grado)}_${clean(config.seccion || 'a')}`;
+  return id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 76) || `aula_${Date.now()}`;
+}
+
+export function createDefaultClassroom(): ClassroomData {
+  const config: ClassroomConfig = {
+    sede: 'Sede La Recoleta',
+    nivel: 'Secundaria',
+    anio: '2026',
+    grado: '3.° de Secundaria',
+    seccion: 'A',
+    tutor: '',
+    areasSeleccionadas: [
+      'Matemática',
+      'Comunicación',
+      'Ciencias Sociales',
+      'Desarrollo Personal, Ciudadanía y Cívica',
+      'Ciencia y Tecnología',
+      'Inglés',
+      'Arte y Cultura',
+      'Educación Física',
+    ],
+  };
+  return {
+    id: slugifyClassroomId(config),
+    config,
+    students: [],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export const SAMPLE_STUDENTS_RAW = [
+  'AGUILAR QUISPE, María Fernanda, 14',
+  'BARRANTES LÓPEZ, Carlos Daniel, 14',
+  'CASTAÑEDA SALAS, Lucía Valentina, 13',
+  'DÍAZ HUAMÁN, Jorge Luis, 14',
+  'ESPINOZA VERA, Sofía Alejandra, 14',
+  'FLORES MENDOZA, Diego Armando, 13',
+  'GÁLVEZ TORRES, Camila Andrea, 14',
+  'HUAMÁN CCAPA, Luis Alberto, 14',
+].join('\n');
+
+export function parseStudentLines(raw: string): Array<{
+  name: string;
+  edad: string;
+  hermanos: string;
+  contacto: string;
+}> {
+  return raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      // Remove optional leading list numbers like "1. " or "01\t"
+      const cleaned = line.replace(/^\d{1,3}[\.\)\-\t]+\s*/, '').trim();
+      const parts = cleaned
+        .split(/[\t;|]+|,\s*(?=\d{1,2}(?:\s|$|,|;|\t))/)
+        .map((p) => p.trim())
+        .filter(Boolean);
+
+      if (parts.length === 1) {
+        const trailingAge = cleaned.match(/^(.+?),\s*(\d{1,2})$/);
+        if (trailingAge) {
+          return { name: trailingAge[1].trim(), edad: trailingAge[2], hermanos: '', contacto: '' };
+        }
+        return { name: cleaned, edad: '', hermanos: '', contacto: '' };
+      }
+
+      const name = parts[0];
+      let edad = '';
+      let hermanos = '';
+      let contacto = '';
+      for (let i = 1; i < parts.length; i++) {
+        const p = parts[i];
+        if (!edad && /^\d{1,2}$/.test(p)) {
+          edad = p;
+        } else if (!contacto && /9\d{8}/.test(p.replace(/\s+/g, ''))) {
+          contacto = p;
+        } else if (!hermanos && i >= 2) {
+          hermanos = p;
+        } else {
+          // If it's a second text token (like first name after comma), join with name
+          if (!/\d/.test(p)) {
+            return {
+              name: `${name}, ${p}`.trim(),
+              edad: parts[i + 1] && /^\d{1,2}$/.test(parts[i + 1]) ? parts[i + 1] : '',
+              hermanos: '',
+              contacto: '',
+            };
+          }
+        }
+      }
+      return { name, edad, hermanos, contacto };
+    });
+}
+
+export function getAverageNota(student: StudentRecord, areas: string[]): NivelLogro {
+  const weights: Record<NivelLogro, number> = { AD: 4, A: 3, B: 2, C: 1 };
+  let sum = 0;
+  let count = 0;
+  for (const area of areas) {
+    const entry = student.areasLogros[area];
+    if (entry) {
+      sum += weights[entry.nota];
+      count += 1;
+    }
+  }
+  if (!count) return student.conductaNota || 'A';
+  const avg = sum / count;
+  if (avg >= 3.5) return 'AD';
+  if (avg >= 2.5) return 'A';
+  if (avg >= 1.5) return 'B';
+  return 'C';
+}
+
+export const FRECUENCIAS: FrecuenciaItem[] = ['Siempre', 'Ocasionalmente', 'Casi Nunca'];
+export const COMPRENSION_OPTIONS: ComprensionLectoraOption[] = ['Logrado', 'En proceso', 'En inicio'];
