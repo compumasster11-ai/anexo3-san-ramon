@@ -85,6 +85,35 @@ export function getExpectedStudentCount(
   return typeof count === 'number' ? count : null;
 }
 
+export function getAllSectionsForSede(
+  sede: SedeColegio
+): Array<{ seccion: string; grades: string[]; firstGrade: string }> {
+  const byGrades = POBLACION_SAN_RAMON_2026[sede];
+  if (!byGrades) return [];
+  const map = new Map<string, string[]>();
+  for (const [grado, sections] of Object.entries(byGrades)) {
+    for (const sec of Object.keys(sections)) {
+      const existing = map.get(sec) || [];
+      existing.push(grado);
+      map.set(sec, existing);
+    }
+  }
+  return Array.from(map.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([seccion, grades]) => ({
+      seccion,
+      grades,
+      firstGrade: grades[0],
+    }));
+}
+
+export function formatGradesShort(grades: string[]): string {
+  const nums = grades.map((g) => g.replace(/ de (Primaria|Secundaria)/, '').trim());
+  if (nums.length === 1) return `solo ${nums[0]}`;
+  if (nums.length === 2) return `${nums[0]} y ${nums[1]}`;
+  return `${nums[0]} a ${nums[nums.length - 1]}`;
+}
+
 export function getViveConMulti(student: Pick<StudentRecord, 'viveCon' | 'viveConMulti'>): ViveConSingle[] {
   if (Array.isArray(student.viveConMulti) && student.viveConMulti.length > 0) {
     return student.viveConMulti;
