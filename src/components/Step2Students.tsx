@@ -121,9 +121,9 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
   return (
     <div className="space-y-6">
       {/* Paste box */}
-      <section className="bg-white border border-slate-200 rounded-xl p-6 md:p-8">
+      <section className="bg-white border border-[#BAE6FD] rounded-xl p-6 md:p-8">
         <div className="mb-4">
-          <h2 className="text-xl font-bold text-[#0F2957] tracking-tight">
+          <h2 className="text-xl font-bold text-[#0C4A6E] tracking-tight">
             Pega la relación de estudiantes
           </h2>
           <p className="text-sm text-slate-600 mt-1">
@@ -140,7 +140,7 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
           onChange={(e) => setPasteText(e.target.value)}
           rows={6}
           placeholder={`Ejemplo:\nAGUILAR QUISPE, María Fernanda, 14\nBARRANTES LÓPEZ, Carlos Daniel, 14\nCASTAÑEDA SALAS, Lucía Valentina, 13`}
-          className="w-full p-3.5 text-sm bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-sans focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+          className="w-full p-3.5 text-sm bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-sans focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-600/20 focus:border-[#0284C7]"
         />
 
         <div className="flex flex-wrap items-center justify-between gap-3 mt-4">
@@ -148,7 +148,7 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
             <button
               type="button"
               onClick={handleAppendFromPaste}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F2957] hover:bg-[#163A77] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0369A1] hover:bg-[#075985] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               Agregar a la lista
@@ -165,7 +165,7 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
             <button
               type="button"
               onClick={handleLoadSample}
-              className="px-3 py-2 text-sm text-blue-700 hover:text-blue-900 font-medium underline underline-offset-2 cursor-pointer whitespace-nowrap"
+              className="px-3 py-2 text-sm text-[#0369A1] hover:text-[#0C4A6E] font-medium underline underline-offset-2 cursor-pointer whitespace-nowrap"
             >
               Cargar ejemplo (8 alumnos)
             </button>
@@ -177,10 +177,10 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
       </section>
 
       {/* Current student list */}
-      <section className="bg-white border border-slate-200 rounded-xl p-6 md:p-8">
+      <section className="bg-white border border-[#BAE6FD] rounded-xl p-6 md:p-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
           <div>
-            <h2 className="text-lg font-bold text-[#0F2957] tracking-tight tabular-nums">
+            <h2 className="text-lg font-bold text-[#0C4A6E] tracking-tight tabular-nums">
               Estudiantes cargados ({students.length}
               {expectedCount !== null ? ` / ${expectedCount} matriculados` : ''})
             </h2>
@@ -197,7 +197,7 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Buscar estudiante..."
-                className="w-full h-9 pl-9 pr-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                className="w-full h-9 pl-9 pr-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-[#0284C7]"
               />
             </div>
           )}
@@ -210,7 +210,7 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
             value={manualName}
             onChange={(e) => setManualName(e.target.value)}
             placeholder="Añadir un estudiante (APELLIDOS Y NOMBRES)"
-            className="flex-1 h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+            className="flex-1 h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-[#0284C7]"
           />
           <input
             type="text"
@@ -219,7 +219,7 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
             value={manualAge}
             onChange={(e) => setManualAge(e.target.value.replace(/[^\d]/g, ''))}
             placeholder="Edad"
-            className="w-full sm:w-20 h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+            className="w-full sm:w-20 h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-[#0284C7]"
           />
           <button
             type="submit"
@@ -265,7 +265,7 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
                           type="text"
                           value={s.name}
                           onChange={(e) => onUpdateStudent(s.id, { name: e.target.value })}
-                          className="w-full h-8 px-2 text-sm font-medium text-slate-900 bg-transparent border border-transparent hover:border-slate-300 focus:border-blue-600 focus:bg-white rounded focus:outline-none"
+                          className="w-full h-8 px-2 text-sm font-medium text-slate-900 bg-transparent border border-transparent hover:border-slate-300 focus:border-[#0284C7] focus:bg-white rounded focus:outline-none"
                         />
                       </td>
                       <td className="py-1.5 px-3">
@@ -278,7 +278,7 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
                           onChange={(e) =>
                             onUpdateStudent(s.id, { edad: e.target.value.replace(/[^\d]/g, '') })
                           }
-                          className="w-16 h-8 px-2 text-sm tabular-nums bg-transparent border border-slate-200 focus:border-blue-600 focus:bg-white rounded focus:outline-none"
+                          className="w-16 h-8 px-2 text-sm tabular-nums bg-transparent border border-slate-200 focus:border-[#0284C7] focus:bg-white rounded focus:outline-none"
                         />
                       </td>
                       <td className="py-1.5 px-3">
@@ -287,7 +287,7 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
                           placeholder="Opcional"
                           value={s.hermanos}
                           onChange={(e) => onUpdateStudent(s.id, { hermanos: e.target.value })}
-                          className="w-full h-8 px-2 text-sm bg-transparent border border-slate-200 focus:border-blue-600 focus:bg-white rounded focus:outline-none"
+                          className="w-full h-8 px-2 text-sm bg-transparent border border-slate-200 focus:border-[#0284C7] focus:bg-white rounded focus:outline-none"
                         />
                       </td>
                       <td className="py-1.5 px-3">
@@ -296,7 +296,7 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
                           placeholder="Opcional"
                           value={s.contacto}
                           onChange={(e) => onUpdateStudent(s.id, { contacto: e.target.value })}
-                          className="w-full h-8 px-2 text-sm tabular-nums bg-transparent border border-slate-200 focus:border-blue-600 focus:bg-white rounded focus:outline-none"
+                          className="w-full h-8 px-2 text-sm tabular-nums bg-transparent border border-slate-200 focus:border-[#0284C7] focus:bg-white rounded focus:outline-none"
                         />
                       </td>
                       <td className="py-1.5 px-3 text-right">
@@ -330,7 +330,7 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
             type="button"
             onClick={onNext}
             disabled={students.length === 0}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0F2957] hover:bg-[#163A77] disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0369A1] hover:bg-[#075985] disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
           >
             Continuar a Llenado
             <ArrowRight className="w-4 h-4" />

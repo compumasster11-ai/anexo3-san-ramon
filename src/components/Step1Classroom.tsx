@@ -103,9 +103,9 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
 
   return (
     <div className="space-y-6">
-      <section className="bg-white border border-slate-200 rounded-xl p-6 md:p-8">
+      <section className="bg-white border border-[#BAE6FD] rounded-xl p-6 md:p-8">
         <div className="mb-6">
-          <h2 className="text-xl font-bold text-[#0F2957] tracking-tight">
+          <h2 className="text-xl font-bold text-[#0C4A6E] tracking-tight">
             ¿De qué aula son las fichas?
           </h2>
           <p className="text-sm text-slate-600 mt-1">
@@ -129,7 +129,7 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
                     onClick={() => handleNivelChange(nivel)}
                     className={`px-4 py-2 text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       active
-                        ? 'bg-[#0F2957] text-white'
+                        ? 'bg-[#0369A1] text-white'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -150,7 +150,7 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
                 id="sede-select"
                 value={config.sede}
                 onChange={(e) => handleSedeChange(e.target.value as SedeColegio)}
-                className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-[#0284C7]"
               >
                 {SEDES.map((s) => (
                   <option key={s} value={s}>
@@ -171,7 +171,7 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
                 maxLength={4}
                 value={config.anio}
                 onChange={(e) => onChange({ ...config, anio: e.target.value.replace(/[^\d]/g, '') })}
-                className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-[#0284C7]"
               />
             </div>
 
@@ -186,7 +186,7 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
                 placeholder="A, B, K..."
                 value={config.seccion}
                 onChange={(e) => onChange({ ...config, seccion: e.target.value.toUpperCase() })}
-                className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-[#0284C7]"
               />
             </div>
           </div>
@@ -213,7 +213,7 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
                       !hasSections
                         ? 'bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed'
                         : active
-                        ? 'bg-[#EFF6FF] border-blue-700 text-[#0F2957] font-semibold cursor-pointer'
+                        ? 'bg-[#E0F2FE] border-[#0284C7] text-[#0C4A6E] font-semibold cursor-pointer'
                         : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer'
                     }`}
                   >
@@ -239,7 +239,7 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
                 {expectedCount !== null && (
                   <span className="text-xs text-slate-600 tabular-nums">
                     Sección &ldquo;{config.seccion}&rdquo; ·{' '}
-                    <strong className="text-[#0F2957]">{expectedCount} alumnos</strong> matriculados
+                    <strong className="text-[#0C4A6E]">{expectedCount} alumnos</strong> matriculados
                   </span>
                 )}
               </div>
@@ -253,7 +253,7 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
                       onClick={() => onChange({ ...config, seccion })}
                       className={`h-9 px-3 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
                         active
-                          ? 'bg-[#0F2957] border-[#0F2957] text-white'
+                          ? 'bg-[#0369A1] border-[#0369A1] text-white'
                           : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
                       }`}
                     >
@@ -276,17 +276,17 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
               placeholder="Apellidos y nombres del tutor o docente"
               value={config.tutor}
               onChange={(e) => onChange({ ...config, tutor: e.target.value })}
-              className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+              className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-[#0284C7]"
             />
           </div>
         </div>
       </section>
 
       {/* Areas selection */}
-      <section className="bg-white border border-slate-200 rounded-xl p-6 md:p-8">
+      <section className="bg-white border border-[#BAE6FD] rounded-xl p-6 md:p-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
           <div>
-            <h2 className="text-lg font-bold text-[#0F2957] tracking-tight">
+            <h2 className="text-lg font-bold text-[#0C4A6E] tracking-tight">
               Áreas curriculares a incluir (Sección IV)
             </h2>
             <p className="text-sm text-slate-600 mt-0.5 tabular-nums">
@@ -299,7 +299,7 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
                 <button
                   type="button"
                   onClick={selectOfficialAnexo3}
-                  className="text-blue-700 hover:text-blue-900 font-medium underline underline-offset-2 cursor-pointer whitespace-nowrap"
+                  className="text-[#0369A1] hover:text-[#0C4A6E] font-medium underline underline-offset-2 cursor-pointer whitespace-nowrap"
                 >
                   Formato oficial PDF (8 áreas)
                 </button>
@@ -327,14 +327,14 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
                 aria-pressed={checked}
                 className={`flex items-center gap-3 text-left px-3.5 py-2.5 rounded-lg border text-sm transition-colors cursor-pointer ${
                   checked
-                    ? 'bg-[#EFF6FF] border-blue-600 text-[#0F2957] font-medium'
+                    ? 'bg-[#E0F2FE] border-[#0284C7] text-[#0C4A6E] font-medium'
                     : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                 }`}
               >
                 <span
                   className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
                     checked
-                      ? 'bg-blue-700 border-blue-700 text-white'
+                      ? 'bg-[#0284C7] border-[#0284C7] text-white'
                       : 'border-slate-300 bg-white'
                   }`}
                 >
@@ -350,7 +350,7 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
           <button
             type="button"
             onClick={onNext}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0F2957] hover:bg-[#163A77] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0369A1] hover:bg-[#075985] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             Continuar a Estudiantes
             <ArrowRight className="w-4 h-4" />

@@ -5,19 +5,22 @@
   --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --color-navy-950: #091B3A;
-  --color-navy-900: #0F2957;
-  --color-navy-800: #163A77;
-  --color-royal-700: #1D4ED8;
-  --color-royal-600: #2563EB;
-  --color-royal-50: #EFF6FF;
+  --color-celeste-950: #082F49;
+  --color-celeste-900: #0C4A6E;
+  --color-celeste-800: #075985;
+  --color-celeste-700: #0369A1;
+  --color-celeste-600: #0284C7;
+  --color-celeste-100: #E0F2FE;
+  --color-celeste-50: #F0F9FF;
 }
 
 @layer base {
   body {
     font-family: var(--font-sans);
-    background-color: #F6F8FB;
+    background: linear-gradient(180deg, #CFEAFA 0%, #E4F3FC 48%, #EEF8FE 100%);
+    background-attachment: fixed;
     color: #0F172A;
+    min-height: 100vh;
   }
 
   h1, h2, h3, .font-display {

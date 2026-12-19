@@ -331,17 +331,23 @@ export default function App() {
 
   return (
     <>
-      <div id="app-shell" className="min-h-screen flex flex-col bg-[#F6F8FB]">
-        {/* Top Bar Contract: 3 zones separated by gap-8, single-line controls */}
-        <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
+      <div id="app-shell" className="min-h-screen flex flex-col">
+        {/* Top Bar Contract: San Ramón Celeste header with official crest */}
+        <header className="sticky top-0 z-30 bg-[#0369A1] text-white border-b border-[#0284C7] shadow-sm">
           <div className="max-w-[1200px] mx-auto px-4 md:px-6 h-16 flex items-center justify-between gap-4 lg:gap-8">
-            {/* Zone 1: Brand mark (single text element) */}
+            {/* Zone 1: Institutional crest + school name */}
             <button
               type="button"
               onClick={() => setStep(1)}
-              className="font-display text-lg font-bold tracking-tight text-[#0F2957] whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-2.5 font-display text-base md:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
             >
-              San Ramón · Anexo 3
+              <img
+                src="/assets/aistudio/INSIGNIA_db8811a1.png"
+                alt="Insignia I.E.E. San Ramón Cajamarca"
+                referrerPolicy="no-referrer"
+                className="h-10 w-auto object-contain shrink-0 drop-shadow-sm"
+              />
+              <span>I.E.E. &ldquo;San Ramón&rdquo;</span>
             </button>
 
             {/* Zone 2: 4 concise single-line step links */}
@@ -356,10 +362,10 @@ export default function App() {
                     key={item.step}
                     type="button"
                     onClick={() => setStep(item.step)}
-                    className={`h-full inline-flex items-center text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`h-full inline-flex items-center text-sm font-medium border-b-[3px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       active
-                        ? 'border-[#0F2957] text-[#0F2957] font-semibold'
-                        : 'border-transparent text-slate-600 hover:text-slate-900'
+                        ? 'border-white text-white font-semibold'
+                        : 'border-transparent text-sky-100 hover:text-white'
                     }`}
                   >
                     {item.label}
@@ -372,7 +378,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="inline-flex items-center gap-2 px-3.5 lg:px-4 py-2 text-xs font-semibold text-white bg-[#0F2957] hover:bg-[#163A77] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-2 px-3.5 lg:px-4 py-2 text-xs font-semibold text-[#0C4A6E] bg-white hover:bg-sky-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
             >
               <FolderArchive className="w-3.5 h-3.5" />
               Aulas guardadas
@@ -382,7 +388,7 @@ export default function App() {
           {/* Tablet / split-pane / mobile step selector */}
           <nav
             aria-label="Pasos en móvil"
-            className="flex lg:hidden items-center gap-1.5 overflow-x-auto px-4 pb-2.5 border-t border-slate-100 pt-2"
+            className="flex lg:hidden items-center gap-1.5 overflow-x-auto px-4 pb-2.5 border-t border-sky-500/40 pt-2 bg-[#075985]"
           >
             {STEP_NAV.map((item) => {
               const active = step === item.step;
@@ -393,8 +399,8 @@ export default function App() {
                   onClick={() => setStep(item.step)}
                   className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'bg-[#0F2957] text-white'
-                      : 'text-slate-600 bg-slate-100'
+                      ? 'bg-white text-[#0C4A6E] font-semibold'
+                      : 'text-sky-100 bg-white/10 hover:bg-white/20'
                   }`}
                 >
                   {item.label}
@@ -405,33 +411,42 @@ export default function App() {
         </header>
 
         {/* Main workspace */}
-        <main className="flex-1 w-full max-w-[1200px] mx-auto px-4 md:px-6 py-8">
-          {/* Clean contextual page heading (unboxed metadata) */}
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-7">
-            <div>
-              <h1 className="font-display text-2xl md:text-[28px] font-bold tracking-tight text-[#0F2957] leading-tight">
-                Ficha de Trayectoria Educativa del Estudiante
-              </h1>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs md:text-sm text-slate-600 mt-1.5 tabular-nums">
-                <span>I.E. Emblemática &ldquo;San Ramón&rdquo;</span>
-                <span aria-hidden="true">·</span>
-                <span>RM N.° 751-2026-MINEDU</span>
-                <span aria-hidden="true">·</span>
-                <span>{SEDE_DISPLAY_LABELS[classroom.config.sede] || classroom.config.sede}</span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  {classroom.config.grado} &ldquo;{classroom.config.seccion}&rdquo; ({classroom.config.anio})
-                </span>
+        <main className="flex-1 w-full max-w-[1200px] mx-auto px-4 md:px-6 py-7">
+          {/* Institutional hero banner with crest and school name */}
+          <div className="bg-white/95 border border-[#BAE6FD] rounded-xl px-5 py-4 md:px-6 md:py-5 mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+            <div className="flex items-center gap-4 min-w-0">
+              <img
+                src="/assets/aistudio/INSIGNIA_db8811a1.png"
+                alt="Escudo oficial I.E.E. San Ramón"
+                referrerPolicy="no-referrer"
+                className="h-14 md:h-16 w-auto object-contain shrink-0"
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#0369A1] tracking-wide">
+                  I.E. Emblemática &ldquo;San Ramón&rdquo; — Cajamarca
+                </div>
+                <h1 className="font-display text-xl md:text-[26px] font-bold tracking-tight text-[#0C4A6E] leading-tight">
+                  Ficha de Trayectoria Educativa del Estudiante
+                </h1>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600 mt-1 tabular-nums">
+                  <span>Anexo N.° 3 · Norma Técnica 2027</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{SEDE_DISPLAY_LABELS[classroom.config.sede] || classroom.config.sede}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {classroom.config.grado} &ldquo;{classroom.config.seccion}&rdquo; ({classroom.config.anio})
+                  </span>
+                </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-3 shrink-0 md:self-center">
               {renderSyncLabel()}
               <button
                 type="button"
                 onClick={() => void saveToCloud()}
                 disabled={syncState === 'saving'}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E0F2FE] border border-[#7DD3FC] hover:bg-[#BAE6FD] text-[#0C4A6E] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Save className="w-3.5 h-3.5" />
                 Guardar
@@ -496,15 +511,21 @@ export default function App() {
         </main>
 
         {/* Quiet institutional footer */}
-        <footer className="border-t border-slate-200 bg-white py-5 mt-8">
-          <div className="max-w-[1200px] mx-auto px-4 md:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-            <span>
-              I.E. Emblemática &ldquo;San Ramón&rdquo; · Sedes La Recoleta y Chontapaccha · Cajamarca
+        <footer className="border-t border-[#BAE6FD] bg-white/80 py-5 mt-8">
+          <div className="max-w-[1200px] mx-auto px-4 md:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-600">
+            <span className="inline-flex items-center gap-2">
+              <img
+                src="/assets/aistudio/INSIGNIA_db8811a1.png"
+                alt=""
+                referrerPolicy="no-referrer"
+                className="h-5 w-auto object-contain"
+              />
+              I.E. Emblemática &ldquo;San Ramón&rdquo; · Chontapaccha y La Recoleta · Cajamarca
             </span>
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="text-slate-600 hover:text-[#0F2957] underline underline-offset-2 cursor-pointer"
+              className="text-[#0369A1] hover:text-[#0C4A6E] font-medium underline underline-offset-2 cursor-pointer"
             >
               Configurar Upstash Redis y cron-job.org
             </button>

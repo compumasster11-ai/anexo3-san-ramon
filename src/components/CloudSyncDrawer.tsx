@@ -118,7 +118,7 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
           <div>
-            <h2 className="text-base font-bold text-[#0F2957]">Aulas y persistencia</h2>
+            <h2 className="text-base font-bold text-[#0C4A6E]">Aulas y persistencia</h2>
             <p className="text-xs text-slate-600 mt-0.5 flex items-center gap-1.5">
               {status?.redisConnected ? (
                 <>
@@ -152,7 +152,7 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
             onClick={() => setTab('aulas')}
             className={`pb-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
               tab === 'aulas'
-                ? 'border-[#0F2957] text-[#0F2957]'
+                ? 'border-[#0369A1] text-[#0C4A6E]'
                 : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
@@ -163,7 +163,7 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
             onClick={() => setTab('infra')}
             className={`pb-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
               tab === 'infra'
-                ? 'border-[#0F2957] text-[#0F2957]'
+                ? 'border-[#0369A1] text-[#0C4A6E]'
                 : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
@@ -180,7 +180,7 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
                   type="button"
                   onClick={onSaveNow}
                   disabled={isSaving}
-                  className="flex-1 inline-flex items-center justify-center gap-2 h-9 px-3 rounded-lg bg-[#0F2957] hover:bg-[#163A77] disabled:bg-slate-400 text-white text-sm font-medium cursor-pointer whitespace-nowrap"
+                  className="flex-1 inline-flex items-center justify-center gap-2 h-9 px-3 rounded-lg bg-[#0369A1] hover:bg-[#075985] disabled:bg-slate-400 text-white text-sm font-medium cursor-pointer whitespace-nowrap"
                 >
                   <Database className="w-4 h-4" />
                   {isSaving ? 'Guardando...' : 'Guardar aula actual'}
@@ -223,7 +223,7 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
                   type="button"
                   onClick={onRefreshAulas}
                   disabled={loadingList || !status?.redisConfigured}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-900 disabled:opacity-40 cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#0369A1] hover:text-[#0C4A6E] disabled:opacity-40 cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loadingList ? 'animate-spin' : ''}`} />
                   Actualizar
@@ -244,7 +244,7 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
                       <div
                         key={aula.id}
                         className={`p-3.5 flex items-start justify-between gap-3 ${
-                          isActive ? 'bg-[#EFF6FF]' : 'bg-white hover:bg-slate-50'
+                          isActive ? 'bg-[#E0F2FE]' : 'bg-white hover:bg-slate-50'
                         }`}
                       >
                         <div className="min-w-0 flex-1">
@@ -263,7 +263,7 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
                               onClose();
                             }}
                             title="Abrir aula"
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-blue-800 hover:bg-blue-100 rounded-md cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#0369A1] hover:bg-blue-100 rounded-md cursor-pointer"
                           >
                             <FolderOpen className="w-3.5 h-3.5" />
                             Abrir
@@ -288,7 +288,7 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
             <div className="space-y-5 text-sm">
               {/* Upstash setup info */}
               <div className="space-y-2.5">
-                <div className="flex items-center gap-2 font-semibold text-[#0F2957]">
+                <div className="flex items-center gap-2 font-semibold text-[#0C4A6E]">
                   <Database className="w-4 h-4" />
                   1. Conexión con Upstash Redis
                 </div>
@@ -322,7 +322,7 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
 
               {/* cron-job.org setup */}
               <div className="space-y-2.5">
-                <div className="flex items-center gap-2 font-semibold text-[#0F2957]">
+                <div className="flex items-center gap-2 font-semibold text-[#0C4A6E]">
                   <Clock className="w-4 h-4" />
                   2. Mantener despierto con cron-job.org
                 </div>

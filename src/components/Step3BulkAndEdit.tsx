@@ -51,7 +51,7 @@ const PRESET_CARDS: Array<{
     nota: 'AD',
     title: 'Todos con logro destacado',
     subtitle: 'Conducta AD (18) · Asistencia siempre',
-    tone: 'text-blue-800 border-blue-200 hover:border-blue-600 bg-white',
+    tone: 'text-[#0369A1] border-[#BAE6FD] hover:border-[#0284C7] bg-white',
   },
   {
     nota: 'A',
@@ -212,15 +212,15 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
 
   if (students.length === 0) {
     return (
-      <section className="bg-white border border-slate-200 rounded-xl p-8 text-center">
-        <h2 className="text-lg font-bold text-[#0F2957]">Primero carga tu lista de estudiantes</h2>
+      <section className="bg-white border border-[#BAE6FD] rounded-xl p-8 text-center">
+        <h2 className="text-lg font-bold text-[#0C4A6E]">Primero carga tu lista de estudiantes</h2>
         <p className="text-sm text-slate-600 mt-1">
           Regresa al Paso 2 para pegar la relación del salón desde Excel o SIAGIE.
         </p>
         <button
           type="button"
           onClick={onBack}
-          className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F2957] text-white text-sm font-semibold cursor-pointer"
+          className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0369A1] text-white text-sm font-semibold cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           Ir al Paso 2
@@ -232,10 +232,10 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
   return (
     <div className="space-y-6">
       {/* One-click Bulk Fill Profiles */}
-      <section className="bg-white border border-slate-200 rounded-xl p-6 md:p-8">
+      <section className="bg-white border border-[#BAE6FD] rounded-xl p-6 md:p-8">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 mb-5">
           <div>
-            <h2 className="text-xl font-bold text-[#0F2957] tracking-tight">
+            <h2 className="text-xl font-bold text-[#0C4A6E] tracking-tight">
               Llena todas las fichas de un solo clic
             </h2>
             <p className="text-sm text-slate-600 mt-1">
@@ -264,10 +264,10 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
       </section>
 
       {/* Switcher between Exceptions Table and Individual Ficha Editor */}
-      <section className="bg-white border border-slate-200 rounded-xl p-6 md:p-8">
+      <section className="bg-white border border-[#BAE6FD] rounded-xl p-6 md:p-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
           <div>
-            <h2 className="text-lg font-bold text-[#0F2957] tracking-tight tabular-nums">
+            <h2 className="text-lg font-bold text-[#0C4A6E] tracking-tight tabular-nums">
               Editar excepciones ({students.length} estudiantes)
             </h2>
             <p className="text-sm text-slate-600 mt-0.5">
@@ -331,7 +331,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                           {s.personalizado && (
                             <>
                               <span className="mx-1.5" aria-hidden="true">·</span>
-                              <span className="text-blue-700 font-medium">Editado</span>
+                              <span className="text-[#0369A1] font-medium">Editado</span>
                             </>
                           )}
                         </div>
@@ -343,7 +343,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                           onChange={(e) =>
                             handleSetAllAreasForStudent(s, e.target.value as NivelLogro)
                           }
-                          className="w-full h-8 px-2 text-xs font-medium bg-white border border-slate-300 rounded-md focus:outline-none focus:border-blue-600"
+                          className="w-full h-8 px-2 text-xs font-medium bg-white border border-slate-300 rounded-md focus:outline-none focus:border-[#0284C7]"
                         >
                           <option value="AD">AD (Destacado)</option>
                           <option value="A">A (Esperado)</option>
@@ -428,7 +428,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                             onSelectStudentIndex(idx);
                             setViewMode('individual');
                           }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#0369A1] hover:bg-blue-50 rounded-md transition-colors cursor-pointer whitespace-nowrap"
                         >
                           <PenLine className="w-3.5 h-3.5" />
                           Editar
@@ -484,7 +484,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                   <div className="flex-1">
                     <label
                       htmlFor="ai-context-input"
-                      className="block text-sm font-semibold text-[#0F2957] mb-1"
+                      className="block text-sm font-semibold text-[#0C4A6E] mb-1"
                     >
                       Redacción asistida por IA (opcional)
                     </label>
@@ -494,14 +494,14 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                       value={aiContext}
                       onChange={(e) => setAiContext(e.target.value)}
                       placeholder="Ej.: Muy participativo en arte, necesita reforzar lectura inferencial y puntualidad los lunes."
-                      className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                      className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#0284C7]"
                     />
                   </div>
                   <button
                     type="button"
                     onClick={handleAiDraft}
                     disabled={aiLoading}
-                    className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#0F2957] hover:bg-[#163A77] disabled:bg-slate-400 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#0369A1] hover:bg-[#075985] disabled:bg-slate-400 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     {aiLoading ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -550,7 +550,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                             }}
                             className={`h-8 px-2.5 text-xs font-medium rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
                               checked
-                                ? 'bg-[#0F2957] border-[#0F2957] text-white'
+                                ? 'bg-[#0369A1] border-[#0369A1] text-white'
                                 : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
                             }`}
                           >
@@ -697,7 +697,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
 
               {/* Section IV per area */}
               <div>
-                <h3 className="text-sm font-bold text-[#0F2957] mb-2.5">
+                <h3 className="text-sm font-bold text-[#0C4A6E] mb-2.5">
                   IV. Logros por área curricular
                 </h3>
                 <div className="space-y-2.5">
@@ -759,7 +759,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
           <button
             type="button"
             onClick={onNext}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0F2957] hover:bg-[#163A77] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0369A1] hover:bg-[#075985] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
           >
             Revisar y descargar
             <ArrowRight className="w-4 h-4" />
@@ -778,7 +778,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
           <div className="w-full max-w-lg bg-white rounded-xl border border-slate-200 shadow-xl overflow-hidden">
             <div className="flex items-start justify-between gap-4 p-5 border-b border-slate-200">
               <div>
-                <h3 id="bulk-modal-title" className="text-lg font-bold text-[#0F2957]">
+                <h3 id="bulk-modal-title" className="text-lg font-bold text-[#0C4A6E]">
                   Llenar todas las fichas con {modalProfile.nota}
                 </h3>
                 <p className="text-sm text-slate-600 mt-0.5 tabular-nums">
@@ -897,7 +897,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
               <button
                 type="button"
                 onClick={confirmBulkApply}
-                className="px-5 py-2 rounded-lg bg-[#0F2957] hover:bg-[#163A77] text-white text-sm font-semibold cursor-pointer"
+                className="px-5 py-2 rounded-lg bg-[#0369A1] hover:bg-[#075985] text-white text-sm font-semibold cursor-pointer"
               >
                 Llenar con {modalProfile.nota}
               </button>

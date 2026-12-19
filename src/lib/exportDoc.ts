@@ -88,11 +88,19 @@ export function buildSingleFichaHtml(config: ClassroomConfig, student: StudentRe
     <div class="ficha-page">
       ${mineduHeaderHtml()}
 
-      <div style="text-align:center;margin:8px 0 10px;">
-        <div style="font-size:11pt;font-weight:bold;">ANEXO N° 3</div>
-        <div style="font-size:11pt;font-weight:bold;">FICHA DE TRAYECTORIA EDUCATIVA DEL ESTUDIANTE</div>
-        <div style="font-size:10.5pt;font-weight:bold;">AÑO ${escapeHtml(config.anio || '2026')}</div>
-      </div>
+      <table cellspacing="0" cellpadding="0" style="width:100%;border:none;margin:6px 0 8px;">
+        <tr>
+          <td style="border:none;width:16%;text-align:right;vertical-align:middle;padding-right:8px;">
+            <img src="${escapeHtml((typeof window !== 'undefined' ? window.location.origin : '') + '/assets/aistudio/INSIGNIA_db8811a1.png')}" width="44" height="54" alt="Insignia San Ramón" />
+          </td>
+          <td style="border:none;width:68%;text-align:center;vertical-align:middle;">
+            <div style="font-size:11pt;font-weight:bold;">ANEXO N° 3</div>
+            <div style="font-size:11pt;font-weight:bold;">FICHA DE TRAYECTORIA EDUCATIVA DEL ESTUDIANTE</div>
+            <div style="font-size:9.2pt;font-weight:bold;color:#0c4a6e;">I.E. Emblemática &ldquo;San Ramón&rdquo; &mdash; Cajamarca &middot; AÑO ${escapeHtml(config.anio || '2026')}</div>
+          </td>
+          <td style="border:none;width:16%;">&nbsp;</td>
+        </tr>
+      </table>
 
       <p style="margin:0 0 10px;font-size:8.8pt;">
         La presente ficha consigna información sobre tu estudiante respecto de su trayectoria en el año anterior.

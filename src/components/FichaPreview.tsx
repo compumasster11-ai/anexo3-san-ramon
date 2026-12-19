@@ -109,16 +109,24 @@ export const FichaPreview: React.FC<FichaPreviewProps> = ({
         <article className={pageClass}>
         <MineduHeader />
 
-        {/* Title matching official PDF */}
-        <div className="text-center mb-3.5">
-          <div className="font-bold text-[13px] tracking-wide text-black">
-            ANEXO N° 3
-          </div>
-          <div className="font-bold text-[13px] tracking-wide text-black">
-            FICHA DE TRAYECTORIA EDUCATIVA DEL ESTUDIANTE
-          </div>
-          <div className="font-bold text-[12.5px] text-black tabular-nums">
-            AÑO {config.anio || '2026'}
+        {/* Title matching official PDF + San Ramón crest */}
+        <div className="flex items-center justify-center gap-3 mb-3.5">
+          <img
+            src="/assets/aistudio/INSIGNIA_db8811a1.png"
+            alt="Insignia I.E.E. San Ramón"
+            referrerPolicy="no-referrer"
+            className="h-12 w-auto object-contain shrink-0"
+          />
+          <div className="text-center">
+            <div className="font-bold text-[13px] tracking-wide text-black">
+              ANEXO N° 3
+            </div>
+            <div className="font-bold text-[13px] tracking-wide text-black">
+              FICHA DE TRAYECTORIA EDUCATIVA DEL ESTUDIANTE
+            </div>
+            <div className="font-bold text-[11px] text-[#0C4A6E]">
+              I.E. Emblemática &ldquo;San Ramón&rdquo; — Cajamarca · AÑO {config.anio || '2026'}
+            </div>
           </div>
         </div>
 
@@ -510,16 +518,24 @@ export const FichaPreview: React.FC<FichaPreviewProps> = ({
       <article className={pageClass}>
         <MineduHeader />
 
-        {/* Title matching official PDF */}
-        <div className="text-center mb-3.5">
-          <div className="font-bold text-[13px] tracking-wide text-black">
-            ANEXO N° 3
-          </div>
-          <div className="font-bold text-[13px] tracking-wide text-black">
-            FICHA DE TRAYECTORIA EDUCATIVA DEL ESTUDIANTE
-          </div>
-          <div className="font-bold text-[12.5px] text-black tabular-nums">
-            AÑO {config.anio || '2026'}
+        {/* Title matching official PDF + San Ramón crest */}
+        <div className="flex items-center justify-center gap-3 mb-3.5">
+          <img
+            src="/assets/aistudio/INSIGNIA_db8811a1.png"
+            alt="Insignia I.E.E. San Ramón"
+            referrerPolicy="no-referrer"
+            className="h-12 w-auto object-contain shrink-0"
+          />
+          <div className="text-center">
+            <div className="font-bold text-[13px] tracking-wide text-black">
+              ANEXO N° 3
+            </div>
+            <div className="font-bold text-[13px] tracking-wide text-black">
+              FICHA DE TRAYECTORIA EDUCATIVA DEL ESTUDIANTE
+            </div>
+            <div className="font-bold text-[11px] text-[#0C4A6E]">
+              I.E. Emblemática &ldquo;San Ramón&rdquo; — Cajamarca · AÑO {config.anio || '2026'}
+            </div>
           </div>
         </div>
 
