@@ -11,6 +11,7 @@ import {
 interface Step2StudentsProps {
   students: StudentRecord[];
   areas: string[];
+  expectedCount?: number | null;
   onSetStudents: (next: StudentRecord[]) => void;
   onUpdateStudent: (id: string, patch: Partial<StudentRecord>) => void;
   onDeleteStudent: (id: string) => void;
@@ -21,6 +22,7 @@ interface Step2StudentsProps {
 export const Step2Students: React.FC<Step2StudentsProps> = ({
   students,
   areas,
+  expectedCount = null,
   onSetStudents,
   onUpdateStudent,
   onDeleteStudent,
@@ -179,7 +181,8 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
           <div>
             <h2 className="text-lg font-bold text-[#0F2957] tracking-tight tabular-nums">
-              Estudiantes cargados ({students.length})
+              Estudiantes cargados ({students.length}
+              {expectedCount !== null ? ` / ${expectedCount} matriculados` : ''})
             </h2>
             <p className="text-sm text-slate-600 mt-0.5">
               Edita edad, número de hermanos o contacto si deseas que salga impreso en la ficha.

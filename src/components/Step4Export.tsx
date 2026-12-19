@@ -167,7 +167,7 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
                 Todo el aula ({students.length} fichas)
               </div>
               <div className="text-sm font-semibold text-[#0F2957] mt-0.5">
-                Una ficha por página A4 lista para firmar
+                Formato oficial MINEDU: 2 páginas A4 por estudiante
               </div>
             </div>
             <div className="flex gap-2.5">

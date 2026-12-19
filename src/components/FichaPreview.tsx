@@ -1,6 +1,6 @@
 import React from 'react';
-import type { ClassroomConfig, FrecuenciaItem, StudentRecord } from '../types';
-import { NOTA_LABELS } from '../lib/templates';
+import type { ClassroomConfig, StudentRecord } from '../types';
+import { NOTA_LABELS, SEDE_DISPLAY_LABELS, getViveConMulti } from '../lib/templates';
 
 interface FichaPreviewProps {
   config: ClassroomConfig;
@@ -13,7 +13,7 @@ function MultilineText({ text }: { text: string }) {
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
-  if (!lines.length) return <span className="text-slate-400">&nbsp;</span>;
+  if (!lines.length) return <span className="text-transparent select-none">&nbsp;</span>;
   return (
     <div className="space-y-0.5">
       {lines.map((line, i) => (
@@ -23,30 +23,66 @@ function MultilineText({ text }: { text: string }) {
   );
 }
 
-function Mark({ checked }: { checked: boolean }) {
+/**
+ * Official 3-column MINEDU header box matching the uploaded PDF pages 29 & 30.
+ */
+function MineduHeader() {
   return (
-    <span className="inline-block font-mono text-[10px] leading-none mr-1 select-none">
-      {checked ? '☑' : '☐'}
-    </span>
+    <table className="w-full border-collapse border border-black mb-3 text-[9.5px] leading-tight">
+      <tbody>
+        <tr>
+          <td className="border border-black w-[28%] p-1.5 align-middle">
+            <div className="flex items-stretch h-9">
+              <div className="bg-[#dc2626] text-white flex items-center justify-center px-2 font-bold text-[11px] tracking-tight shrink-0">
+                PERÚ
+              </div>
+              <div className="bg-[#64748b] text-white flex items-center px-2 text-[9px] leading-tight flex-1">
+                Ministerio
+                <br />
+                de Educación
+              </div>
+            </div>
+          </td>
+          <td className="border border-black w-[53%] px-2 py-1.5 text-center align-middle">
+            <div className="font-bold text-[9.5px] tracking-wide">NORMA TÉCNICA</div>
+            <div className="text-[7.7px] leading-[1.2] mt-0.5 text-slate-900">
+              NORMA TÉCNICA QUE REGULA EL AÑO ESCOLAR 2027 EN LAS
+              <br />
+              INSTITUCIONES Y PROGRAMAS EDUCATIVOS PÚBLICOS Y PRIVADOS DE LA
+              <br />
+              EDUCACIÓN BÁSICA
+            </div>
+          </td>
+          <td className="border border-black w-[19%] px-2 py-1 text-center align-top">
+            <div className="font-bold text-[9px]">Código</div>
+            <div className="mt-2 text-[10px]">-</div>
+          </td>
+        </tr>
+      </tbody>
+    </table>
   );
 }
 
-function FreqCells({ value }: { value: FrecuenciaItem }) {
+function AltCell({ label, selected }: { label: string; selected: boolean }) {
   return (
-    <>
-      <td className="text-center px-1.5 py-1 text-[11px] whitespace-nowrap">
-        <Mark checked={value === 'Siempre'} />
-        Siempre
-      </td>
-      <td className="text-center px-1.5 py-1 text-[11px] whitespace-nowrap">
-        <Mark checked={value === 'Ocasionalmente'} />
-        Ocasionalmente
-      </td>
-      <td className="text-center px-1.5 py-1 text-[11px] whitespace-nowrap">
-        <Mark checked={value === 'Casi Nunca'} />
-        Casi Nunca
-      </td>
-    </>
+    <td className="border border-black px-1.5 py-1.5 align-top w-[15.5%] text-[10px] leading-snug">
+      <div className="flex items-start justify-between gap-1">
+        <span>{label}</span>
+        {selected && (
+          <span className="font-bold text-[11px] text-black shrink-0" aria-label="Marcado">
+            X
+          </span>
+        )}
+      </div>
+    </td>
+  );
+}
+
+function FreqMarkCell({ selected }: { selected: boolean }) {
+  return (
+    <td className="border border-black px-1.5 py-1.5 text-center align-middle w-[14.5%] font-bold text-[11px]">
+      {selected ? 'X' : ''}
+    </td>
   );
 }
 
@@ -56,320 +92,815 @@ export const FichaPreview: React.FC<FichaPreviewProps> = ({
   isPrint = false,
 }) => {
   const tutor = config.tutor.trim() || '_______________________________';
-  const tblClass = isPrint ? 'print-ficha-tbl' : 'w-full border-collapse text-[11.5px] leading-snug';
-  const secClass = isPrint
-    ? 'print-ficha-sec font-bold text-[8.5pt] px-2 py-0.5 border border-black mt-2 mb-0.5'
-    : 'bg-slate-100 border border-slate-800 border-b-0 font-semibold text-[11px] tracking-wide px-2.5 py-1 mt-3 text-[#0F2957]';
+  const viveMulti = getViveConMulti(student);
+  const sedeLabel = SEDE_DISPLAY_LABELS[config.sede] || config.sede;
+  const pageClass = isPrint
+    ? 'print-ficha-page'
+    : 'anexo-sheet rounded-lg p-7 md:p-10 max-w-[820px] mx-auto text-[10.8px] leading-[1.35]';
+
+  const pageSeparator = isPrint ? '' : 'mt-6';
+  const boxClass =
+    'w-full border border-black px-2.5 py-2 min-h-[54px] text-[10.5px] leading-snug bg-white';
+
+  if (isPrint) {
+    return (
+      <>
+        {/* ================= PAGE 1 OF 2 ================= */}
+        <article className={pageClass}>
+        <MineduHeader />
+
+        {/* Title matching official PDF */}
+        <div className="text-center mb-3.5">
+          <div className="font-bold text-[13px] tracking-wide text-black">
+            ANEXO N° 3
+          </div>
+          <div className="font-bold text-[13px] tracking-wide text-black">
+            FICHA DE TRAYECTORIA EDUCATIVA DEL ESTUDIANTE
+          </div>
+          <div className="font-bold text-[12.5px] text-black tabular-nums">
+            AÑO {config.anio || '2026'}
+          </div>
+        </div>
+
+        <p className="text-[10.8px] text-black mb-3.5">
+          La presente ficha consigna información sobre tu estudiante respecto de su trayectoria en el año anterior.
+        </p>
+
+        {/* I. DATOS GENERALES */}
+        <h4 className="font-bold text-[11.5px] text-black mb-1.5">
+          I.&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;DATOS GENERALES
+        </h4>
+        <table className="w-full border-collapse border border-black mb-4 text-[10.5px]">
+          <tbody>
+            <tr>
+              <td className="border border-black bg-[#f1f5f9] print-ficha-sec w-[43%] px-2 py-1">
+                •&nbsp;&nbsp;NOMBRES Y APELLIDOS:
+              </td>
+              <td className="border border-black px-2 py-1 font-medium">
+                {student.name}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black bg-[#f1f5f9] print-ficha-sec px-2 py-1">
+                •&nbsp;&nbsp;EDAD:
+              </td>
+              <td className="border border-black px-2 py-1 tabular-nums">
+                {student.edad ? `${student.edad} años` : ''}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black bg-[#f1f5f9] print-ficha-sec px-2 py-1">
+                •&nbsp;&nbsp;GRADO CURSADO:
+              </td>
+              <td className="border border-black px-2 py-1">
+                {config.grado}, sección &ldquo;{config.seccion}&rdquo; — {sedeLabel}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black bg-[#f1f5f9] print-ficha-sec px-2 py-1">
+                •&nbsp;&nbsp;NÚMERO DE HERMANOS Y LUGAR QUE OCUPA:
+              </td>
+              <td className="border border-black px-2 py-1">
+                {student.hermanos || ''}
+                {student.contacto ? ` · Contacto PPFF: ${student.contacto}` : ''}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        {/* II. ESTUDIANTE Y FAMILIA */}
+        <h4 className="font-bold text-[11.5px] text-black mb-1.5">
+          II.&nbsp;&nbsp;&nbsp;&nbsp;ESTUDIANTE Y FAMILIA
+        </h4>
+        <table className="w-full border-collapse border border-black mb-4 text-[10px] leading-snug">
+          <thead>
+            <tr>
+              <th className="border border-black px-2 py-1 text-center font-bold w-[29.5%]">
+                ÍTEMS
+              </th>
+              <th className="border border-black px-2 py-1 text-center font-bold" colSpan={3}>
+                Alternativas
+              </th>
+              <th className="border border-black px-2 py-1 text-center font-bold w-[24%]">
+                Observaciones
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className="border border-black px-2 py-1.5 align-top">
+                El estudiante vive con (marque una o más alternativas)
+              </td>
+              <AltCell label="Madre" selected={viveMulti.includes('Madre')} />
+              <AltCell label="Padre" selected={viveMulti.includes('Padre')} />
+              <AltCell
+                label="Otro familiar o cuidador"
+                selected={viveMulti.includes('Otro familiar o cuidador')}
+              />
+              <td className="border border-black px-2 py-1.5 align-top text-[9.5px]">
+                {student.viveConObs}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black px-2 py-1.5 align-top">
+                La familia participa de las actividades del aula/ la escuela (marque sólo una)
+              </td>
+              <AltCell label="Siempre" selected={student.participacionFamilia === 'Siempre'} />
+              <AltCell
+                label="Ocasionalmente"
+                selected={student.participacionFamilia === 'Ocasionalmente'}
+              />
+              <AltCell
+                label="Casi Nunca"
+                selected={student.participacionFamilia === 'Casi Nunca'}
+              />
+              <td className="border border-black px-2 py-1.5 align-top text-[9.5px]">
+                {student.participacionObs}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black px-2 py-1.5 align-top">
+                Existe una comunicación fluida entre el docente y la familia (marque sólo una)
+              </td>
+              <AltCell label="Siempre" selected={student.comunicacionFamilia === 'Siempre'} />
+              <AltCell
+                label="Ocasionalmente"
+                selected={student.comunicacionFamilia === 'Ocasionalmente'}
+              />
+              <AltCell
+                label="Casi Nunca"
+                selected={student.comunicacionFamilia === 'Casi Nunca'}
+              />
+              <td className="border border-black px-2 py-1.5 align-top text-[9.5px]">
+                {student.comunicacionObs}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black px-2 py-1.5 align-top">
+                La situación familiar ha afectado el desenvolvimiento del estudiante en la escuela (marque sólo una)
+              </td>
+              <AltCell
+                label="Sí, en relación con sus aprendizajes y comportamiento"
+                selected={
+                  student.situacionAfecta ===
+                    'Sí, en relación con sus aprendizajes y comportamiento' ||
+                  student.situacionAfecta === 'Sí, en relación con sus aprendizajes'
+                }
+              />
+              <AltCell
+                label="Sí, en relación con su comportamiento"
+                selected={
+                  student.situacionAfecta === 'Sí, en relación con su comportamiento'
+                }
+              />
+              <AltCell
+                label="No ha sido afectado"
+                selected={student.situacionAfecta === 'No ha sido afectado'}
+              />
+              <td className="border border-black px-2 py-1.5 align-top text-[9.5px]">
+                {student.situacionAfectaObs}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black px-2 py-1.5 align-top">
+                La familia brinda apoyo específico al estudiante en relación a su aprendizaje y su comportamiento (marque sólo una)
+              </td>
+              <AltCell label="Siempre" selected={student.apoyoFamilia === 'Siempre'} />
+              <AltCell
+                label="Ocasionalmente"
+                selected={student.apoyoFamilia === 'Ocasionalmente'}
+              />
+              <AltCell
+                label="Casi Nunca"
+                selected={student.apoyoFamilia === 'Casi Nunca'}
+              />
+              <td className="border border-black px-2 py-1.5 align-top text-[9.5px]">
+                {student.apoyoFamiliaObs}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        {/* III. ESTUDIANTE */}
+        <h4 className="font-bold text-[11.5px] text-black mb-2">
+          III.&nbsp;&nbsp;&nbsp;ESTUDIANTE
+        </h4>
+
+        <div className="mb-3">
+          <div className="text-[10.5px] text-black mb-0.5">
+            Fortalezas, cualidades o intereses destacados durante el año escolar
+          </div>
+          <div className={boxClass}>
+            <MultilineText text={student.fortalezas} />
+          </div>
+        </div>
+
+        <div className="mb-3">
+          <div className="text-[10.5px] text-black mb-0.5">
+            Debilidades, limitaciones, o necesidades (emocionales, físicas u otras) identificadas en el estudiante
+          </div>
+          <div className={boxClass}>
+            <MultilineText text={student.debilidades} />
+          </div>
+        </div>
+
+        <div className="mb-3">
+          <div className="text-[10.5px] text-black mb-0.5">
+            Descripción de la relación del estudiante con sus compañeros en el aula, los recreos, y otras actividades.
+          </div>
+          <div className={boxClass}>
+            <MultilineText text={student.relacionCompaneros} />
+          </div>
+        </div>
+
+        <div className="text-right text-[9.5px] text-slate-600 mt-4">
+          Página 1 de 2 · Anexo N.° 3 — I.E.E. &ldquo;San Ramón&rdquo;
+        </div>
+      </article>
+
+      {/* ================= PAGE 2 OF 2 ================= */}
+      <article className={`${pageClass} ${pageSeparator}`}>
+        <MineduHeader />
+
+        {/* IV. ESTUDIANTE Y APRENDIZAJE */}
+        <h4 className="font-bold text-[11.5px] text-black mb-0.5">
+          IV.&nbsp;&nbsp;&nbsp;ESTUDIANTE Y APRENDIZAJE
+        </h4>
+        <div className="text-[10.3px] text-black mb-1">
+          Avance del estudiante en sus aprendizajes (Comprensión lectora: <strong>{student.comprensionLectora}</strong>)
+        </div>
+        <table className="w-full border-collapse border border-black mb-4 text-[10px] leading-snug">
+          <thead>
+            <tr>
+              <th className="border border-black px-2 py-1 text-center font-bold w-[29%]">
+                Áreas
+              </th>
+              <th className="border border-black px-2 py-1 text-center font-bold w-[71%]">
+                Calificación y descripción de los logros obtenidos
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {config.areasSeleccionadas.map((area) => {
+              const entry = student.areasLogros[area] || {
+                nota: 'A' as const,
+                descripcion: 'Alcanza los aprendizajes esperados del grado.',
+              };
+              return (
+                <tr key={area}>
+                  <td className="border border-black px-2 py-1.5 font-medium align-top">
+                    {area}
+                  </td>
+                  <td className="border border-black px-2 py-1.5 align-top">
+                    <span className="font-bold">{entry.nota}</span>
+                    {NOTA_LABELS[entry.nota] ? ` (${NOTA_LABELS[entry.nota].split(' - ')[1]})` : ''}
+                    {' — '}
+                    <span>{entry.descripcion}</span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+
+        {/* V. REPORTE DE ASISTENCIA Y PUNTUALIDAD */}
+        <h4 className="font-bold text-[11.5px] text-black mb-1.5">
+          V.&nbsp;&nbsp;&nbsp;&nbsp;REPORTE DE ASISTENCIA Y PUNTUALIDAD
+        </h4>
+        <table className="w-full border-collapse border border-black mb-4 text-[10px] leading-snug">
+          <thead>
+            <tr>
+              <th className="border border-black px-2 py-1 text-center font-bold w-[29%]" rowSpan={2}>
+                ÍTEMS
+              </th>
+              <th className="border border-black px-2 py-0.5 text-center font-bold" colSpan={3}>
+                Alternativas
+              </th>
+              <th className="border border-black px-2 py-1 text-center font-bold w-[27.5%]" rowSpan={2}>
+                Describa brevemente
+              </th>
+            </tr>
+            <tr>
+              <th className="border border-black px-1 py-0.5 text-center font-bold w-[14.5%]">
+                Siempre
+              </th>
+              <th className="border border-black px-1 py-0.5 text-center font-bold w-[14.5%]">
+                Ocasionalmente
+              </th>
+              <th className="border border-black px-1 py-0.5 text-center font-bold w-[14.5%]">
+                Casi Nunca
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className="border border-black px-2 py-1.5">
+                El estudiante asiste a la escuela regularmente.
+              </td>
+              <FreqMarkCell selected={student.asisteRegularmente === 'Siempre'} />
+              <FreqMarkCell selected={student.asisteRegularmente === 'Ocasionalmente'} />
+              <FreqMarkCell selected={student.asisteRegularmente === 'Casi Nunca'} />
+              <td className="border border-black px-2 py-1.5 text-[9.5px]">
+                {student.asisteObs}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black px-2 py-1.5">
+                El estudiante llega a la escuela puntualmente.
+              </td>
+              <FreqMarkCell selected={student.llegaPuntualmente === 'Siempre'} />
+              <FreqMarkCell selected={student.llegaPuntualmente === 'Ocasionalmente'} />
+              <FreqMarkCell selected={student.llegaPuntualmente === 'Casi Nunca'} />
+              <td className="border border-black px-2 py-1.5 text-[9.5px]">
+                {student.puntualObs}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black px-2 py-1.5">
+                Cuando el estudiante falta o llega tarde justifica su tardanza o inasistencias.
+              </td>
+              <FreqMarkCell selected={student.justificaFaltas === 'Siempre'} />
+              <FreqMarkCell selected={student.justificaFaltas === 'Ocasionalmente'} />
+              <FreqMarkCell selected={student.justificaFaltas === 'Casi Nunca'} />
+              <td className="border border-black px-2 py-1.5 text-[9.5px]">
+                {student.justificaObs}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        {/* VI. NOTA DE CONDUCTA */}
+        <h4 className="font-bold text-[11.5px] text-black mb-1.5">
+          VI.&nbsp;&nbsp;&nbsp;NOTA DE CONDUCTA
+        </h4>
+        <table className="w-full border-collapse border border-black mb-4 text-[10.2px]">
+          <thead>
+            <tr>
+              <th className="border border-black px-2 py-1 text-center font-bold w-[22%]">
+                Nota obtenida
+              </th>
+              <th className="border border-black px-2 py-1 text-center font-bold w-[78%]">
+                Descripción
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className="border border-black px-2 py-2 text-center font-bold tabular-nums">
+                {student.conductaNota}
+                {student.conductaPuntaje ? ` (${student.conductaPuntaje}/20)` : ''}
+              </td>
+              <td className="border border-black px-2 py-2">
+                {student.conductaDescripcion}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        {/* VII. BARRERAS Y APOYOS EDUCATIVOS */}
+        <h4 className="font-bold text-[11.5px] text-black mb-1.5">
+          VII.&nbsp;&nbsp;BARRERAS Y APOYOS EDUCATIVOS
+        </h4>
+        <div className="mb-2.5">
+          <div className="text-[10.3px] text-black mb-0.5">
+            Barrera educativa que enfrenta el estudiante (describir)
+          </div>
+          <div className="w-full border border-black px-2.5 py-2 min-h-[46px] text-[10px] leading-snug bg-white">
+            <MultilineText text={student.barreraEducativa} />
+          </div>
+        </div>
+        <div className="mb-4">
+          <div className="text-[10.3px] text-black mb-0.5">
+            Apoyo educativo que requiere el estudiante (describir)
+          </div>
+          <div className="w-full border border-black px-2.5 py-2 min-h-[46px] text-[10px] leading-snug bg-white">
+            <MultilineText text={student.apoyoRequerido} />
+          </div>
+        </div>
+
+        {/* VIII. RECOMENDACIONES PARA EL NUEVO GRADO */}
+        <h4 className="font-bold text-[11.5px] text-black mb-1.5">
+          VIII. RECOMENDACIONES PARA EL NUEVO GRADO
+        </h4>
+        <div className="w-full border border-black px-2.5 py-2 min-h-[52px] text-[10px] leading-snug bg-white mb-6">
+          <MultilineText text={student.recomendaciones} />
+        </div>
+
+        {/* Quiet signature line */}
+        <div className="mt-8 flex items-end justify-between text-[9.5px] text-slate-700">
+          <div className="text-center w-64">
+            <div className="border-b border-black mb-1" />
+            <div className="font-semibold text-black">Prof. {tutor}</div>
+            <div>
+              {config.grado} &ldquo;{config.seccion}&rdquo; · {sedeLabel}
+            </div>
+          </div>
+          <div className="text-right text-slate-600">
+            Página 2 de 2 · I.E.E. &ldquo;San Ramón&rdquo;
+          </div>
+        </div>
+      </article>
+      </>
+    );
+  }
 
   return (
-    <article
-      className={
-        isPrint
-          ? 'print-ficha-page'
-          : 'anexo-sheet rounded-lg p-6 md:p-8 max-w-[820px] mx-auto text-[11.5px] leading-snug'
-      }
-    >
-      {/* Official Header */}
-      <header className="text-center border-b-2 border-[#0F2957] pb-2 mb-2.5">
-        <div className="text-[10.5px] font-semibold text-slate-600 tracking-wide">
-          ANEXO N.° 3 — RM N.° 751-2026-MINEDU
+    <div className="space-y-6">
+      {/* ================= PAGE 1 OF 2 ================= */}
+      <article className={pageClass}>
+        <MineduHeader />
+
+        {/* Title matching official PDF */}
+        <div className="text-center mb-3.5">
+          <div className="font-bold text-[13px] tracking-wide text-black">
+            ANEXO N° 3
+          </div>
+          <div className="font-bold text-[13px] tracking-wide text-black">
+            FICHA DE TRAYECTORIA EDUCATIVA DEL ESTUDIANTE
+          </div>
+          <div className="font-bold text-[12.5px] text-black tabular-nums">
+            AÑO {config.anio || '2026'}
+          </div>
         </div>
-        <h3 className="text-[15px] font-bold text-[#0F2957] mt-0.5 leading-tight">
-          FICHA DE TRAYECTORIA EDUCATIVA DEL ESTUDIANTE
-        </h3>
-        <div className="text-[11px] text-slate-700 mt-0.5 tabular-nums">
-          I.E. Emblemática &ldquo;San Ramón&rdquo; — {config.sede} (Cajamarca) · Año {config.anio} · Sección &ldquo;{config.seccion}&rdquo;
+
+        <p className="text-[10.8px] text-black mb-3.5">
+          La presente ficha consigna información sobre tu estudiante respecto de su trayectoria en el año anterior.
+        </p>
+
+        {/* I. DATOS GENERALES */}
+        <h4 className="font-bold text-[11.5px] text-black mb-1.5">
+          I.&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;DATOS GENERALES
+        </h4>
+        <table className="w-full border-collapse border border-black mb-4 text-[10.5px]">
+          <tbody>
+            <tr>
+              <td className="border border-black bg-[#f1f5f9] print-ficha-sec w-[43%] px-2 py-1">
+                •&nbsp;&nbsp;NOMBRES Y APELLIDOS:
+              </td>
+              <td className="border border-black px-2 py-1 font-medium">
+                {student.name}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black bg-[#f1f5f9] print-ficha-sec px-2 py-1">
+                •&nbsp;&nbsp;EDAD:
+              </td>
+              <td className="border border-black px-2 py-1 tabular-nums">
+                {student.edad ? `${student.edad} años` : ''}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black bg-[#f1f5f9] print-ficha-sec px-2 py-1">
+                •&nbsp;&nbsp;GRADO CURSADO:
+              </td>
+              <td className="border border-black px-2 py-1">
+                {config.grado}, sección &ldquo;{config.seccion}&rdquo; — {sedeLabel}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black bg-[#f1f5f9] print-ficha-sec px-2 py-1">
+                •&nbsp;&nbsp;NÚMERO DE HERMANOS Y LUGAR QUE OCUPA:
+              </td>
+              <td className="border border-black px-2 py-1">
+                {student.hermanos || ''}
+                {student.contacto ? ` · Contacto PPFF: ${student.contacto}` : ''}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        {/* II. ESTUDIANTE Y FAMILIA */}
+        <h4 className="font-bold text-[11.5px] text-black mb-1.5">
+          II.&nbsp;&nbsp;&nbsp;&nbsp;ESTUDIANTE Y FAMILIA
+        </h4>
+        <table className="w-full border-collapse border border-black mb-4 text-[10px] leading-snug">
+          <thead>
+            <tr>
+              <th className="border border-black px-2 py-1 text-center font-bold w-[29.5%]">
+                ÍTEMS
+              </th>
+              <th className="border border-black px-2 py-1 text-center font-bold" colSpan={3}>
+                Alternativas
+              </th>
+              <th className="border border-black px-2 py-1 text-center font-bold w-[24%]">
+                Observaciones
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className="border border-black px-2 py-1.5 align-top">
+                El estudiante vive con (marque una o más alternativas)
+              </td>
+              <AltCell label="Madre" selected={viveMulti.includes('Madre')} />
+              <AltCell label="Padre" selected={viveMulti.includes('Padre')} />
+              <AltCell
+                label="Otro familiar o cuidador"
+                selected={viveMulti.includes('Otro familiar o cuidador')}
+              />
+              <td className="border border-black px-2 py-1.5 align-top text-[9.5px]">
+                {student.viveConObs}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black px-2 py-1.5 align-top">
+                La familia participa de las actividades del aula/ la escuela (marque sólo una)
+              </td>
+              <AltCell label="Siempre" selected={student.participacionFamilia === 'Siempre'} />
+              <AltCell
+                label="Ocasionalmente"
+                selected={student.participacionFamilia === 'Ocasionalmente'}
+              />
+              <AltCell
+                label="Casi Nunca"
+                selected={student.participacionFamilia === 'Casi Nunca'}
+              />
+              <td className="border border-black px-2 py-1.5 align-top text-[9.5px]">
+                {student.participacionObs}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black px-2 py-1.5 align-top">
+                Existe una comunicación fluida entre el docente y la familia (marque sólo una)
+              </td>
+              <AltCell label="Siempre" selected={student.comunicacionFamilia === 'Siempre'} />
+              <AltCell
+                label="Ocasionalmente"
+                selected={student.comunicacionFamilia === 'Ocasionalmente'}
+              />
+              <AltCell
+                label="Casi Nunca"
+                selected={student.comunicacionFamilia === 'Casi Nunca'}
+              />
+              <td className="border border-black px-2 py-1.5 align-top text-[9.5px]">
+                {student.comunicacionObs}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black px-2 py-1.5 align-top">
+                La situación familiar ha afectado el desenvolvimiento del estudiante en la escuela (marque sólo una)
+              </td>
+              <AltCell
+                label="Sí, en relación con sus aprendizajes y comportamiento"
+                selected={
+                  student.situacionAfecta ===
+                    'Sí, en relación con sus aprendizajes y comportamiento' ||
+                  student.situacionAfecta === 'Sí, en relación con sus aprendizajes'
+                }
+              />
+              <AltCell
+                label="Sí, en relación con su comportamiento"
+                selected={
+                  student.situacionAfecta === 'Sí, en relación con su comportamiento'
+                }
+              />
+              <AltCell
+                label="No ha sido afectado"
+                selected={student.situacionAfecta === 'No ha sido afectado'}
+              />
+              <td className="border border-black px-2 py-1.5 align-top text-[9.5px]">
+                {student.situacionAfectaObs}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black px-2 py-1.5 align-top">
+                La familia brinda apoyo específico al estudiante en relación a su aprendizaje y su comportamiento (marque sólo una)
+              </td>
+              <AltCell label="Siempre" selected={student.apoyoFamilia === 'Siempre'} />
+              <AltCell
+                label="Ocasionalmente"
+                selected={student.apoyoFamilia === 'Ocasionalmente'}
+              />
+              <AltCell
+                label="Casi Nunca"
+                selected={student.apoyoFamilia === 'Casi Nunca'}
+              />
+              <td className="border border-black px-2 py-1.5 align-top text-[9.5px]">
+                {student.apoyoFamiliaObs}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        {/* III. ESTUDIANTE */}
+        <h4 className="font-bold text-[11.5px] text-black mb-2">
+          III.&nbsp;&nbsp;&nbsp;ESTUDIANTE
+        </h4>
+
+        <div className="mb-3">
+          <div className="text-[10.5px] text-black mb-0.5">
+            Fortalezas, cualidades o intereses destacados durante el año escolar
+          </div>
+          <div className={boxClass}>
+            <MultilineText text={student.fortalezas} />
+          </div>
         </div>
-      </header>
 
-      <p className="text-[10.5px] text-slate-600 mb-2">
-        La presente ficha consigna información relevante sobre la trayectoria escolar del estudiante para acompañar su continuidad educativa y bienestar socioemocional en el nuevo periodo lectivo.
-      </p>
-
-      {/* I. Datos Generales */}
-      <div className={secClass}>I. DATOS GENERALES</div>
-      <table className={tblClass}>
-        <tbody>
-          <tr>
-            <td className="px-2 py-1 w-[68%]">
-              <span className="font-semibold">NOMBRES Y APELLIDOS:</span> {student.name}
-            </td>
-            <td className="px-2 py-1 w-[32%] tabular-nums">
-              <span className="font-semibold">EDAD:</span> {student.edad || '______'} años
-            </td>
-          </tr>
-          <tr>
-            <td className="px-2 py-1">
-              <span className="font-semibold">GRADO CURSADO:</span> {config.grado}, sección &ldquo;{config.seccion}&rdquo;
-            </td>
-            <td className="px-2 py-1">
-              <span className="font-semibold">NIVEL:</span> {config.nivel}
-            </td>
-          </tr>
-          <tr>
-            <td className="px-2 py-1">
-              <span className="font-semibold">N.° DE HERMANOS Y LUGAR QUE OCUPA:</span>{' '}
-              {student.hermanos || '_________________'}
-            </td>
-            <td className="px-2 py-1 tabular-nums">
-              <span className="font-semibold">CONTACTO PPFF:</span>{' '}
-              {student.contacto || '_________________'}
-            </td>
-          </tr>
-        </tbody>
-      </table>
-
-      {/* II. Estudiante y Familia */}
-      <div className={secClass}>II. ESTUDIANTE Y FAMILIA</div>
-      <table className={tblClass}>
-        <thead>
-          <tr className="bg-slate-50">
-            <th className="text-left px-2 py-1 w-[36%]">Ítem</th>
-            <th className="text-center px-2 py-1" colSpan={3}>
-              Alternativas
-            </th>
-            <th className="text-left px-2 py-1 w-[25%]">Observaciones</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td className="px-2 py-1">El estudiante vive con</td>
-            <td className="px-2 py-1" colSpan={3}>
-              <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10.5px]">
-                <span>
-                  <Mark checked={student.viveCon === 'Madre y Padre'} />
-                  Madre y Padre
-                </span>
-                <span>
-                  <Mark checked={student.viveCon === 'Madre'} />
-                  Madre
-                </span>
-                <span>
-                  <Mark checked={student.viveCon === 'Padre'} />
-                  Padre
-                </span>
-                <span>
-                  <Mark checked={student.viveCon === 'Otro familiar o cuidador'} />
-                  Otro familiar
-                </span>
-              </div>
-            </td>
-            <td className="px-2 py-1 text-[10.5px]">{student.viveConObs}</td>
-          </tr>
-          <tr>
-            <td className="px-2 py-1">
-              La familia participa de las actividades del aula / escuela
-            </td>
-            <FreqCells value={student.participacionFamilia} />
-            <td className="px-2 py-1 text-[10.5px]">{student.participacionObs}</td>
-          </tr>
-          <tr>
-            <td className="px-2 py-1">
-              Existe comunicación fluida entre el docente y la familia
-            </td>
-            <FreqCells value={student.comunicacionFamilia} />
-            <td className="px-2 py-1 text-[10.5px]">{student.comunicacionObs}</td>
-          </tr>
-          <tr>
-            <td className="px-2 py-1">
-              La situación familiar ha afectado el desenvolvimiento escolar
-            </td>
-            <td className="px-2 py-1 text-[10.5px]" colSpan={3}>
-              <div className="space-y-0.5">
-                <div>
-                  <Mark checked={student.situacionAfecta === 'No ha sido afectado'} />
-                  No ha sido afectado
-                </div>
-                <div>
-                  <Mark
-                    checked={
-                      student.situacionAfecta === 'Sí, en relación con su comportamiento'
-                    }
-                  />
-                  Sí, en su comportamiento
-                </div>
-                <div>
-                  <Mark
-                    checked={student.situacionAfecta === 'Sí, en relación con sus aprendizajes'}
-                  />
-                  Sí, en sus aprendizajes
-                </div>
-                <div>
-                  <Mark
-                    checked={
-                      student.situacionAfecta ===
-                      'Sí, en relación con sus aprendizajes y comportamiento'
-                    }
-                  />
-                  Sí, en aprendizajes y comportamiento
-                </div>
-              </div>
-            </td>
-            <td className="px-2 py-1 text-[10.5px]">{student.situacionAfectaObs}</td>
-          </tr>
-          <tr>
-            <td className="px-2 py-1">
-              La familia brinda apoyo específico en aprendizaje y comportamiento
-            </td>
-            <FreqCells value={student.apoyoFamilia} />
-            <td className="px-2 py-1 text-[10.5px]">{student.apoyoFamiliaObs}</td>
-          </tr>
-        </tbody>
-      </table>
-
-      {/* III. Estudiante */}
-      <div className={secClass}>III. ESTUDIANTE</div>
-      <table className={tblClass}>
-        <tbody>
-          <tr>
-            <td className="px-2 py-1.5 w-[31%] font-semibold">
-              Fortalezas, cualidades o intereses destacados durante el año escolar
-            </td>
-            <td className="px-2 py-1.5">
-              <MultilineText text={student.fortalezas} />
-            </td>
-          </tr>
-          <tr>
-            <td className="px-2 py-1.5 font-semibold">
-              Debilidades, limitaciones o necesidades identificadas
-            </td>
-            <td className="px-2 py-1.5">
-              <MultilineText text={student.debilidades} />
-            </td>
-          </tr>
-          <tr>
-            <td className="px-2 py-1.5 font-semibold">
-              Relación con sus compañeros en aula, recreos y actividades
-            </td>
-            <td className="px-2 py-1.5">
-              <MultilineText text={student.relacionCompaneros} />
-            </td>
-          </tr>
-        </tbody>
-      </table>
-
-      {/* IV. Estudiante y Aprendizaje */}
-      <div className={secClass}>
-        IV. ESTUDIANTE Y APRENDIZAJE — Comprensión lectora: {student.comprensionLectora}
-      </div>
-      <table className={tblClass}>
-        <thead>
-          <tr className="bg-slate-50">
-            <th className="text-left px-2 py-1 w-[28%]">Área curricular</th>
-            <th className="text-left px-2 py-1 w-[19%]">Calificación</th>
-            <th className="text-left px-2 py-1 w-[53%]">Descripción de logros obtenidos</th>
-          </tr>
-        </thead>
-        <tbody>
-          {config.areasSeleccionadas.map((area) => {
-            const entry = student.areasLogros[area] || {
-              nota: 'A',
-              descripcion: 'Alcanza los aprendizajes esperados del grado.',
-            };
-            return (
-              <tr key={area}>
-                <td className="px-2 py-1 font-semibold">{area}</td>
-                <td className="px-2 py-1 tabular-nums">
-                  <span className="font-bold">{entry.nota}</span> —{' '}
-                  {NOTA_LABELS[entry.nota].split(' - ')[1]}
-                </td>
-                <td className="px-2 py-1">
-                  <MultilineText text={entry.descripcion} />
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-
-      {/* V. Reporte de Asistencia y Puntualidad */}
-      <div className={secClass}>V. REPORTE DE ASISTENCIA Y PUNTUALIDAD</div>
-      <table className={tblClass}>
-        <thead>
-          <tr className="bg-slate-50">
-            <th className="text-left px-2 py-1 w-[36%]">Ítem</th>
-            <th className="text-center px-2 py-1" colSpan={3}>
-              Alternativas
-            </th>
-            <th className="text-left px-2 py-1 w-[25%]">Descríbalo brevemente</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td className="px-2 py-1">El estudiante asiste regularmente</td>
-            <FreqCells value={student.asisteRegularmente} />
-            <td className="px-2 py-1 text-[10.5px]">{student.asisteObs}</td>
-          </tr>
-          <tr>
-            <td className="px-2 py-1">El estudiante llega puntualmente</td>
-            <FreqCells value={student.llegaPuntualmente} />
-            <td className="px-2 py-1 text-[10.5px]">{student.puntualObs}</td>
-          </tr>
-          <tr>
-            <td className="px-2 py-1">Justifica faltas o tardanzas</td>
-            <FreqCells value={student.justificaFaltas} />
-            <td className="px-2 py-1 text-[10.5px]">{student.justificaObs}</td>
-          </tr>
-        </tbody>
-      </table>
-
-      {/* VI. Nota de Conducta */}
-      <div className={secClass}>VI. NOTA DE CONDUCTA</div>
-      <table className={tblClass}>
-        <tbody>
-          <tr>
-            <td className="px-2 py-1.5 w-[27%] tabular-nums">
-              <span className="font-semibold">Nota obtenida:</span> {student.conductaNota}
-              {student.conductaPuntaje ? ` (${student.conductaPuntaje}/20)` : ''}
-            </td>
-            <td className="px-2 py-1.5">
-              <span className="font-semibold">Descripción:</span> {student.conductaDescripcion}
-            </td>
-          </tr>
-        </tbody>
-      </table>
-
-      {/* VII. Barreras y Apoyos Educativos */}
-      <div className={secClass}>VII. BARRERAS Y APOYOS EDUCATIVOS</div>
-      <table className={tblClass}>
-        <tbody>
-          <tr>
-            <td className="px-2 py-1.5 w-[31%] font-semibold">
-              Barrera educativa que enfrenta
-            </td>
-            <td className="px-2 py-1.5">
-              <MultilineText text={student.barreraEducativa} />
-            </td>
-          </tr>
-          <tr>
-            <td className="px-2 py-1.5 font-semibold">Apoyo educativo que requiere</td>
-            <td className="px-2 py-1.5">
-              <MultilineText text={student.apoyoRequerido} />
-            </td>
-          </tr>
-        </tbody>
-      </table>
-
-      {/* VIII. Recomendaciones */}
-      <div className={secClass}>VIII. RECOMENDACIONES PARA EL NUEVO GRADO</div>
-      <table className={tblClass}>
-        <tbody>
-          <tr>
-            <td className="px-2 py-1.5">
-              <MultilineText text={student.recomendaciones} />
-            </td>
-          </tr>
-        </tbody>
-      </table>
-
-      {/* Signature */}
-      <div className="mt-7 text-center text-[11px] text-slate-900">
-        <div className="inline-block w-64 border-b border-slate-800 mb-1" />
-        <div className="font-semibold">Prof. {tutor}</div>
-        <div className="text-slate-600 text-[10.5px]">
-          Tutor(a) / Docente Responsable — {config.grado} &ldquo;{config.seccion}&rdquo; · {config.sede}
+        <div className="mb-3">
+          <div className="text-[10.5px] text-black mb-0.5">
+            Debilidades, limitaciones, o necesidades (emocionales, físicas u otras) identificadas en el estudiante
+          </div>
+          <div className={boxClass}>
+            <MultilineText text={student.debilidades} />
+          </div>
         </div>
-      </div>
-    </article>
+
+        <div className="mb-3">
+          <div className="text-[10.5px] text-black mb-0.5">
+            Descripción de la relación del estudiante con sus compañeros en el aula, los recreos, y otras actividades.
+          </div>
+          <div className={boxClass}>
+            <MultilineText text={student.relacionCompaneros} />
+          </div>
+        </div>
+
+        <div className="text-right text-[9.5px] text-slate-600 mt-4">
+          Página 1 de 2 · Anexo N.° 3 — I.E.E. &ldquo;San Ramón&rdquo;
+        </div>
+      </article>
+
+      {/* ================= PAGE 2 OF 2 ================= */}
+      <article className={`${pageClass} ${pageSeparator}`}>
+        <MineduHeader />
+
+        {/* IV. ESTUDIANTE Y APRENDIZAJE */}
+        <h4 className="font-bold text-[11.5px] text-black mb-0.5">
+          IV.&nbsp;&nbsp;&nbsp;ESTUDIANTE Y APRENDIZAJE
+        </h4>
+        <div className="text-[10.3px] text-black mb-1">
+          Avance del estudiante en sus aprendizajes (Comprensión lectora: <strong>{student.comprensionLectora}</strong>)
+        </div>
+        <table className="w-full border-collapse border border-black mb-4 text-[10px] leading-snug">
+          <thead>
+            <tr>
+              <th className="border border-black px-2 py-1 text-center font-bold w-[29%]">
+                Áreas
+              </th>
+              <th className="border border-black px-2 py-1 text-center font-bold w-[71%]">
+                Calificación y descripción de los logros obtenidos
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {config.areasSeleccionadas.map((area) => {
+              const entry = student.areasLogros[area] || {
+                nota: 'A' as const,
+                descripcion: 'Alcanza los aprendizajes esperados del grado.',
+              };
+              return (
+                <tr key={area}>
+                  <td className="border border-black px-2 py-1.5 font-medium align-top">
+                    {area}
+                  </td>
+                  <td className="border border-black px-2 py-1.5 align-top">
+                    <span className="font-bold">{entry.nota}</span>
+                    {NOTA_LABELS[entry.nota] ? ` (${NOTA_LABELS[entry.nota].split(' - ')[1]})` : ''}
+                    {' — '}
+                    <span>{entry.descripcion}</span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+
+        {/* V. REPORTE DE ASISTENCIA Y PUNTUALIDAD */}
+        <h4 className="font-bold text-[11.5px] text-black mb-1.5">
+          V.&nbsp;&nbsp;&nbsp;&nbsp;REPORTE DE ASISTENCIA Y PUNTUALIDAD
+        </h4>
+        <table className="w-full border-collapse border border-black mb-4 text-[10px] leading-snug">
+          <thead>
+            <tr>
+              <th className="border border-black px-2 py-1 text-center font-bold w-[29%]" rowSpan={2}>
+                ÍTEMS
+              </th>
+              <th className="border border-black px-2 py-0.5 text-center font-bold" colSpan={3}>
+                Alternativas
+              </th>
+              <th className="border border-black px-2 py-1 text-center font-bold w-[27.5%]" rowSpan={2}>
+                Describa brevemente
+              </th>
+            </tr>
+            <tr>
+              <th className="border border-black px-1 py-0.5 text-center font-bold w-[14.5%]">
+                Siempre
+              </th>
+              <th className="border border-black px-1 py-0.5 text-center font-bold w-[14.5%]">
+                Ocasionalmente
+              </th>
+              <th className="border border-black px-1 py-0.5 text-center font-bold w-[14.5%]">
+                Casi Nunca
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className="border border-black px-2 py-1.5">
+                El estudiante asiste a la escuela regularmente.
+              </td>
+              <FreqMarkCell selected={student.asisteRegularmente === 'Siempre'} />
+              <FreqMarkCell selected={student.asisteRegularmente === 'Ocasionalmente'} />
+              <FreqMarkCell selected={student.asisteRegularmente === 'Casi Nunca'} />
+              <td className="border border-black px-2 py-1.5 text-[9.5px]">
+                {student.asisteObs}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black px-2 py-1.5">
+                El estudiante llega a la escuela puntualmente.
+              </td>
+              <FreqMarkCell selected={student.llegaPuntualmente === 'Siempre'} />
+              <FreqMarkCell selected={student.llegaPuntualmente === 'Ocasionalmente'} />
+              <FreqMarkCell selected={student.llegaPuntualmente === 'Casi Nunca'} />
+              <td className="border border-black px-2 py-1.5 text-[9.5px]">
+                {student.puntualObs}
+              </td>
+            </tr>
+            <tr>
+              <td className="border border-black px-2 py-1.5">
+                Cuando el estudiante falta o llega tarde justifica su tardanza o inasistencias.
+              </td>
+              <FreqMarkCell selected={student.justificaFaltas === 'Siempre'} />
+              <FreqMarkCell selected={student.justificaFaltas === 'Ocasionalmente'} />
+              <FreqMarkCell selected={student.justificaFaltas === 'Casi Nunca'} />
+              <td className="border border-black px-2 py-1.5 text-[9.5px]">
+                {student.justificaObs}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        {/* VI. NOTA DE CONDUCTA */}
+        <h4 className="font-bold text-[11.5px] text-black mb-1.5">
+          VI.&nbsp;&nbsp;&nbsp;NOTA DE CONDUCTA
+        </h4>
+        <table className="w-full border-collapse border border-black mb-4 text-[10.2px]">
+          <thead>
+            <tr>
+              <th className="border border-black px-2 py-1 text-center font-bold w-[22%]">
+                Nota obtenida
+              </th>
+              <th className="border border-black px-2 py-1 text-center font-bold w-[78%]">
+                Descripción
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className="border border-black px-2 py-2 text-center font-bold tabular-nums">
+                {student.conductaNota}
+                {student.conductaPuntaje ? ` (${student.conductaPuntaje}/20)` : ''}
+              </td>
+              <td className="border border-black px-2 py-2">
+                {student.conductaDescripcion}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        {/* VII. BARRERAS Y APOYOS EDUCATIVOS */}
+        <h4 className="font-bold text-[11.5px] text-black mb-1.5">
+          VII.&nbsp;&nbsp;BARRERAS Y APOYOS EDUCATIVOS
+        </h4>
+        <div className="mb-2.5">
+          <div className="text-[10.3px] text-black mb-0.5">
+            Barrera educativa que enfrenta el estudiante (describir)
+          </div>
+          <div className="w-full border border-black px-2.5 py-2 min-h-[46px] text-[10px] leading-snug bg-white">
+            <MultilineText text={student.barreraEducativa} />
+          </div>
+        </div>
+        <div className="mb-4">
+          <div className="text-[10.3px] text-black mb-0.5">
+            Apoyo educativo que requiere el estudiante (describir)
+          </div>
+          <div className="w-full border border-black px-2.5 py-2 min-h-[46px] text-[10px] leading-snug bg-white">
+            <MultilineText text={student.apoyoRequerido} />
+          </div>
+        </div>
+
+        {/* VIII. RECOMENDACIONES PARA EL NUEVO GRADO */}
+        <h4 className="font-bold text-[11.5px] text-black mb-1.5">
+          VIII. RECOMENDACIONES PARA EL NUEVO GRADO
+        </h4>
+        <div className="w-full border border-black px-2.5 py-2 min-h-[52px] text-[10px] leading-snug bg-white mb-6">
+          <MultilineText text={student.recomendaciones} />
+        </div>
+
+        {/* Quiet signature line */}
+        <div className="mt-8 flex items-end justify-between text-[9.5px] text-slate-700">
+          <div className="text-center w-64">
+            <div className="border-b border-black mb-1" />
+            <div className="font-semibold text-black">Prof. {tutor}</div>
+            <div>
+              {config.grado} &ldquo;{config.seccion}&rdquo; · {sedeLabel}
+            </div>
+          </div>
+          <div className="text-right text-slate-600">
+            Página 2 de 2 · I.E.E. &ldquo;San Ramón&rdquo;
+          </div>
+        </div>
+      </article>
+    </div>
   );
 };

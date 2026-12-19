@@ -6,10 +6,121 @@ import type {
   FrecuenciaItem,
   NivelEducativo,
   NivelLogro,
+  SedeColegio,
   StudentRecord,
+  ViveConOption,
+  ViveConSingle,
 } from '../types';
 
-export const SEDES = ['Sede La Recoleta', 'Sede Chontapaccha'] as const;
+export const SEDES: SedeColegio[] = [
+  'Sede Chontapaccha',
+  'Sede La Recoleta',
+  'Turno Tarde Chontapaccha',
+];
+
+export const SEDE_DISPLAY_LABELS: Record<SedeColegio, string> = {
+  'Sede Chontapaccha': 'Local Chontapaccha (Mañana)',
+  'Sede La Recoleta': 'Sede La Recoleta',
+  'Turno Tarde Chontapaccha': 'Turno Tarde Chontapaccha',
+};
+
+/**
+ * Población Estudiantil Año Escolar 2026 — I.E.E. "San Ramón" (Cajamarca, agosto 2026)
+ * Total: 80 secciones · 2,516 estudiantes
+ */
+export const POBLACION_SAN_RAMON_2026: Record<
+  SedeColegio,
+  Record<string, Record<string, number>>
+> = {
+  'Sede Chontapaccha': {
+    '1.° de Secundaria': {
+      A: 28, B: 28, C: 28, D: 28, E: 29, F: 27,
+      G: 27, H: 28, I: 27, J: 28, K: 28, L: 16,
+    },
+    '2.° de Secundaria': {
+      A: 38, B: 38, C: 38, D: 39, E: 39, F: 38,
+      G: 39, H: 37, I: 39, J: 36, K: 37,
+    },
+    '3.° de Secundaria': {
+      A: 33, B: 34, C: 33, D: 32, E: 32, F: 32,
+      G: 26, H: 31, I: 29, J: 30,
+    },
+    '4.° de Secundaria': {
+      A: 33, B: 34, C: 33, D: 31, E: 31, F: 31,
+      G: 32, H: 32, I: 35, J: 31,
+    },
+    '5.° de Secundaria': {
+      A: 28, B: 29, C: 29, D: 27, E: 29, F: 26,
+      G: 28, H: 27, I: 26, J: 23,
+    },
+  },
+  'Sede La Recoleta': {
+    '1.° de Secundaria': { M: 37, N: 37, O: 36, P: 37 },
+    '2.° de Secundaria': { L: 37, M: 36, N: 34, O: 36, P: 39 },
+    '3.° de Secundaria': { K: 24, L: 28, M: 26, N: 28, O: 26 },
+    '4.° de Secundaria': { K: 43, L: 41, M: 45, N: 38 },
+    '5.° de Secundaria': { K: 26, L: 29, M: 24, N: 22 },
+  },
+  'Turno Tarde Chontapaccha': {
+    '1.° de Secundaria': { Q: 28, R: 28, S: 28, T: 28, U: 28 },
+  },
+};
+
+export function getRealSectionsFor(
+  sede: SedeColegio,
+  grado: string
+): Array<{ seccion: string; count: number }> {
+  const byGrade = POBLACION_SAN_RAMON_2026[sede]?.[grado];
+  if (!byGrade) return [];
+  return Object.entries(byGrade).map(([seccion, count]) => ({ seccion, count }));
+}
+
+export function getExpectedStudentCount(
+  sede: SedeColegio,
+  grado: string,
+  seccion: string
+): number | null {
+  const key = (seccion || '').trim().toUpperCase();
+  const count = POBLACION_SAN_RAMON_2026[sede]?.[grado]?.[key];
+  return typeof count === 'number' ? count : null;
+}
+
+export function getViveConMulti(student: Pick<StudentRecord, 'viveCon' | 'viveConMulti'>): ViveConSingle[] {
+  if (Array.isArray(student.viveConMulti) && student.viveConMulti.length > 0) {
+    return student.viveConMulti;
+  }
+  switch (student.viveCon) {
+    case 'Madre y Padre':
+      return ['Madre', 'Padre'];
+    case 'Madre':
+      return ['Madre'];
+    case 'Padre':
+      return ['Padre'];
+    case 'Otro familiar o cuidador':
+    default:
+      return ['Otro familiar o cuidador'];
+  }
+}
+
+export function viveConFromMulti(list: ViveConSingle[]): ViveConOption {
+  const hasMadre = list.includes('Madre');
+  const hasPadre = list.includes('Padre');
+  if (hasMadre && hasPadre) return 'Madre y Padre';
+  if (hasMadre) return 'Madre';
+  if (hasPadre) return 'Padre';
+  return 'Otro familiar o cuidador';
+}
+
+export const AREAS_OFICIALES_ANEXO_3: string[] = [
+  'Matemática',
+  'Comunicación',
+  'Personal Social',
+  'Ciencia y Tecnología',
+  'Inglés',
+  'Arte',
+  'Educación Física',
+  'Otras',
+];
 
 export const NIVELES: NivelEducativo[] = ['Inicial', 'Primaria', 'Secundaria'];
 
@@ -46,20 +157,24 @@ export const AREAS_POR_NIVEL: Record<NivelEducativo, string[]> = {
     'Comunicación',
     'Personal Social',
     'Ciencia y Tecnología',
-    'Arte y Cultura',
+    'Inglés',
+    'Arte',
     'Educación Física',
     'Educación Religiosa',
-    'Inglés',
+    'Otras',
   ],
   Secundaria: [
     'Matemática',
     'Comunicación',
-    'Ciencias Sociales',
-    'Desarrollo Personal, Ciudadanía y Cívica',
+    'Personal Social',
     'Ciencia y Tecnología',
     'Inglés',
-    'Arte y Cultura',
+    'Arte',
     'Educación Física',
+    'Otras',
+    'Ciencias Sociales',
+    'Desarrollo Personal, Ciudadanía y Cívica',
+    'Arte y Cultura',
     'Educación para el Trabajo',
     'Educación Religiosa',
   ],
@@ -150,6 +265,18 @@ export const AREA_DESCRIPTIONS: Record<string, Record<NivelLogro, string>> = {
     A: 'Comprende consignas usuales y responde con claridad utilizando expresiones cotidianas.',
     B: 'Entiende indicaciones frecuentes y utiliza palabras clave, requiriendo mayor práctica oral.',
     C: 'Requiere acompañamiento visual y repetición pausada para incorporar vocabulario básico.',
+  },
+  Arte: {
+    AD: 'Crea propuestas artísticas originales integrando diversos lenguajes y valora críticamente manifestaciones culturales locales.',
+    A: 'Aplica técnicas artísticas con creatividad y aprecia las expresiones culturales de Cajamarca y del país.',
+    B: 'Participa en proyectos creativos siguiendo indicaciones, con margen para profundizar su expresión personal.',
+    C: 'Requiere motivación constante y guía paso a paso para concluir producciones artísticas y expresarse con seguridad.',
+  },
+  Otras: {
+    AD: 'Destaca de manera sobresaliente en las áreas complementarias y proyectos institucionales asignados.',
+    A: 'Cumple satisfactoriamente con las competencias esperadas en las demás áreas curriculares del grado.',
+    B: 'Muestra avances en las áreas complementarias; se recomienda acompañamiento para sostener su ritmo de trabajo.',
+    C: 'Requiere apoyo continuo en las actividades y proyectos de las demás áreas curriculares.',
   },
 };
 
@@ -290,6 +417,14 @@ export function createStudentFromProfile(
     hermanos: hermanos.trim(),
     contacto: contacto.trim(),
     viveCon: profile.viveCon,
+    viveConMulti:
+      profile.viveCon === 'Madre y Padre'
+        ? ['Madre', 'Padre']
+        : profile.viveCon === 'Madre'
+        ? ['Madre']
+        : profile.viveCon === 'Padre'
+        ? ['Padre']
+        : ['Otro familiar o cuidador'],
     viveConObs:
       profile.viveCon === 'Madre y Padre'
         ? 'Vive con su madre y su padre.'
@@ -363,6 +498,14 @@ export function applyProfileToStudent(
   return {
     ...student,
     viveCon: profile.viveCon,
+    viveConMulti:
+      profile.viveCon === 'Madre y Padre'
+        ? ['Madre', 'Padre']
+        : profile.viveCon === 'Madre'
+        ? ['Madre']
+        : profile.viveCon === 'Padre'
+        ? ['Padre']
+        : ['Otro familiar o cuidador'],
     viveConObs:
       profile.viveCon === 'Madre y Padre'
         ? 'Vive con su madre y su padre.'
@@ -433,22 +576,13 @@ export function slugifyClassroomId(config: ClassroomConfig): string {
 
 export function createDefaultClassroom(): ClassroomData {
   const config: ClassroomConfig = {
-    sede: 'Sede La Recoleta',
+    sede: 'Sede Chontapaccha',
     nivel: 'Secundaria',
     anio: '2026',
     grado: '3.° de Secundaria',
     seccion: 'A',
     tutor: '',
-    areasSeleccionadas: [
-      'Matemática',
-      'Comunicación',
-      'Ciencias Sociales',
-      'Desarrollo Personal, Ciudadanía y Cívica',
-      'Ciencia y Tecnología',
-      'Inglés',
-      'Arte y Cultura',
-      'Educación Física',
-    ],
+    areasSeleccionadas: [...AREAS_OFICIALES_ANEXO_3],
   };
   return {
     id: slugifyClassroomId(config),

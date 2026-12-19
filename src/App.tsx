@@ -9,8 +9,10 @@ import type {
   StudentRecord,
 } from './types';
 import {
+  SEDE_DISPLAY_LABELS,
   applyProfileToStudent,
   createDefaultClassroom,
+  getExpectedStudentCount,
   slugifyClassroomId,
 } from './lib/templates';
 import { Step1Classroom } from './components/Step1Classroom';
@@ -415,7 +417,7 @@ export default function App() {
                 <span aria-hidden="true">·</span>
                 <span>RM N.° 751-2026-MINEDU</span>
                 <span aria-hidden="true">·</span>
-                <span>{classroom.config.sede}</span>
+                <span>{SEDE_DISPLAY_LABELS[classroom.config.sede] || classroom.config.sede}</span>
                 <span aria-hidden="true">·</span>
                 <span>
                   {classroom.config.grado} &ldquo;{classroom.config.seccion}&rdquo; ({classroom.config.anio})
@@ -450,6 +452,15 @@ export default function App() {
             <Step2Students
               students={classroom.students}
               areas={classroom.config.areasSeleccionadas}
+              expectedCount={
+                classroom.config.nivel === 'Secundaria'
+                  ? getExpectedStudentCount(
+                      classroom.config.sede,
+                      classroom.config.grado,
+                      classroom.config.seccion
+                    )
+                  : null
+              }
               onSetStudents={setStudents}
               onUpdateStudent={updateStudent}
               onDeleteStudent={deleteStudent}

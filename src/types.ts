@@ -1,10 +1,15 @@
 export type NivelEducativo = 'Inicial' | 'Primaria' | 'Secundaria';
 
-export type SedeColegio = 'Sede La Recoleta' | 'Sede Chontapaccha';
+export type SedeColegio =
+  | 'Sede Chontapaccha'
+  | 'Sede La Recoleta'
+  | 'Turno Tarde Chontapaccha';
 
 export type NivelLogro = 'AD' | 'A' | 'B' | 'C';
 
 export type FrecuenciaItem = 'Siempre' | 'Ocasionalmente' | 'Casi Nunca';
+
+export type ViveConSingle = 'Madre' | 'Padre' | 'Otro familiar o cuidador';
 
 export type ViveConOption =
   | 'Madre y Padre'
@@ -34,6 +39,7 @@ export interface StudentRecord {
   contacto: string;
   // II. Estudiante y Familia
   viveCon: ViveConOption;
+  viveConMulti?: ViveConSingle[];
   viveConObs: string;
   participacionFamilia: FrecuenciaItem;
   participacionObs: string;

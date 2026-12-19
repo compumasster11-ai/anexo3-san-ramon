@@ -80,11 +80,13 @@
   .print-ficha-page {
     page-break-after: always;
     break-after: page;
-    font-family: Calibri, Arial, sans-serif;
+    font-family: Arial, Calibri, sans-serif;
     color: #000000;
     font-size: 8.6pt;
-    line-height: 1.26;
+    line-height: 1.28;
     padding: 0;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
   .print-ficha-page:last-child {
@@ -93,7 +95,7 @@
   }
 
   .print-ficha-sec {
-    background: #e2e8f0 !important;
+    background: #f1f5f9 !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }

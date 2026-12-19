@@ -17,7 +17,7 @@ import type {
   NivelLogro,
   SituacionAfectaOption,
   StudentRecord,
-  ViveConOption,
+  ViveConSingle,
 } from '../types';
 import {
   BULK_PROFILE_PRESETS,
@@ -26,6 +26,8 @@ import {
   NOTA_LABELS,
   getAreaDefaultDescription,
   getAverageNota,
+  getViveConMulti,
+  viveConFromMulti,
 } from '../lib/templates';
 
 interface Step3BulkAndEditProps {
@@ -518,24 +520,46 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
               {/* Section I & VI & V compact grid */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Vive con
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Vive con (una o más)
                   </label>
-                  <select
-                    value={currentStudent.viveCon}
-                    onChange={(e) =>
-                      onUpdateStudent(currentStudent.id, {
-                        viveCon: e.target.value as ViveConOption,
-                        personalizado: true,
-                      })
-                    }
-                    className="w-full h-9 px-2.5 text-sm bg-white border border-slate-300 rounded-lg"
-                  >
-                    <option value="Madre y Padre">Madre y Padre</option>
-                    <option value="Madre">Madre</option>
-                    <option value="Padre">Padre</option>
-                    <option value="Otro familiar o cuidador">Otro familiar o cuidador</option>
-                  </select>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(['Madre', 'Padre', 'Otro familiar o cuidador'] as ViveConSingle[]).map(
+                      (option) => {
+                        const selectedList = getViveConMulti(currentStudent);
+                        const checked = selectedList.includes(option);
+                        const shortLbl =
+                          option === 'Otro familiar o cuidador' ? 'Otro familiar' : option;
+                        return (
+                          <button
+                            key={option}
+                            type="button"
+                            aria-pressed={checked}
+                            onClick={() => {
+                              const nextList = checked
+                                ? selectedList.filter((item) => item !== option)
+                                : [...selectedList, option];
+                              const safeList: ViveConSingle[] =
+                                nextList.length > 0 ? nextList : [option];
+                              onUpdateStudent(currentStudent.id, {
+                                viveConMulti: safeList,
+                                viveCon: viveConFromMulti(safeList),
+                                viveConObs: `Vive con: ${safeList.join(', ')}.`,
+                                personalizado: true,
+                              });
+                            }}
+                            className={`h-8 px-2.5 text-xs font-medium rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
+                              checked
+                                ? 'bg-[#0F2957] border-[#0F2957] text-white'
+                                : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            {shortLbl}
+                          </button>
+                        );
+                      }
+                    )}
+                  </div>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
