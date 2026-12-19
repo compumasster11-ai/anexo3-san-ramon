@@ -359,28 +359,51 @@ export default function App() {
     <>
       <ThreeBackground />
       <div id="app-shell" className="relative z-10 min-h-screen flex flex-col">
-        {/* Top Bar Contract: San Ramón Celeste header with official crest */}
-        <header className="sticky top-0 z-30 bg-[#0369A1] text-white border-b border-[#0284C7] shadow-sm">
-          <div className="max-w-[1200px] mx-auto px-4 md:px-6 h-16 flex items-center justify-between gap-4 lg:gap-8">
+        {/* Top Bar Contract: Larger emblematic San Ramón header with historic photo background */}
+        <header className="relative z-30 text-white border-b-4 border-[#0284C7] shadow-md overflow-hidden bg-[#082F49]">
+          <img
+            src="/assets/aistudio/Colegio_San_Ramon_Restauracion_sin_marca_de_agua_7c629a4a.png"
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover object-[center_42%] pointer-events-none select-none"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background:
+                'linear-gradient(105deg, rgba(8,47,73,0.82) 0%, rgba(3,105,161,0.52) 52%, rgba(8,47,73,0.74) 100%)',
+            }}
+          />
+
+          <div className="relative z-10 max-w-[1200px] mx-auto px-4 md:px-6 h-28 md:h-36 flex items-center justify-between gap-4 lg:gap-8">
             {/* Zone 1: Institutional crest + school name */}
             <button
               type="button"
               onClick={() => setStep(1)}
-              className="inline-flex items-center gap-2.5 font-display text-base md:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-3 md:gap-4 text-left shrink-0 cursor-pointer group"
             >
               <img
                 src="/assets/aistudio/INSIGNIA_db8811a1.png"
                 alt="Insignia I.E.E. San Ramón Cajamarca"
                 referrerPolicy="no-referrer"
-                className="h-10 w-auto object-contain shrink-0 drop-shadow-sm"
+                className="h-16 md:h-20 w-auto object-contain shrink-0 drop-shadow-[0_3px_10px_rgba(0,0,0,0.45)] transition-transform group-hover:scale-[1.03]"
               />
-              <span>I.E.E. &ldquo;San Ramón&rdquo;</span>
+              <div>
+                <div className="font-display text-xl md:text-2xl font-bold tracking-tight text-white leading-tight drop-shadow-[0_2px_4px_rgba(0,0,0,0.45)] whitespace-nowrap">
+                  I.E.E. &ldquo;San Ramón&rdquo;
+                </div>
+                <div className="text-xs md:text-sm font-medium text-sky-100 drop-shadow-[0_1px_2px_rgba(0,0,0,0.55)] whitespace-nowrap mt-0.5">
+                  Cajamarca · Anexo N.° 3
+                </div>
+              </div>
             </button>
 
             {/* Zone 2: 4 concise single-line step links */}
             <nav
               aria-label="Pasos del generador"
-              className="hidden lg:flex items-center gap-6 h-full"
+              className="hidden lg:flex items-end gap-6 h-full pb-0"
             >
               {STEP_NAV.map((item) => {
                 const active = step === item.step;
@@ -389,7 +412,7 @@ export default function App() {
                     key={item.step}
                     type="button"
                     onClick={() => setStep(item.step)}
-                    className={`h-full inline-flex items-center text-sm font-medium border-b-[3px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`pb-4 inline-flex items-center text-sm font-medium border-b-[3px] transition-colors whitespace-nowrap shrink-0 cursor-pointer drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)] ${
                       active
                         ? 'border-white text-white font-semibold'
                         : 'border-transparent text-sky-100 hover:text-white'
@@ -405,7 +428,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="inline-flex items-center gap-2 px-3.5 lg:px-4 py-2 text-xs font-semibold text-[#0C4A6E] bg-white hover:bg-sky-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+              className="inline-flex items-center gap-2 px-3.5 lg:px-4 py-2.5 text-xs font-semibold text-[#0C4A6E] bg-white hover:bg-sky-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-md"
             >
               <FolderArchive className="w-3.5 h-3.5" />
               Aulas guardadas
@@ -415,7 +438,7 @@ export default function App() {
           {/* Tablet / split-pane / mobile step selector */}
           <nav
             aria-label="Pasos en móvil"
-            className="flex lg:hidden items-center gap-1.5 overflow-x-auto px-4 pb-2.5 border-t border-sky-500/40 pt-2 bg-[#075985]"
+            className="relative z-10 flex lg:hidden items-center gap-1.5 overflow-x-auto px-4 pb-2.5 border-t border-white/20 pt-2 bg-[#082F49]/75"
           >
             {STEP_NAV.map((item) => {
               const active = step === item.step;
