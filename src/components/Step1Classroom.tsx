@@ -206,26 +206,16 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
                   onChange={(e) => handleSectionSelect(e.target.value)}
                   className="w-full h-10 px-3 text-sm font-medium bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600/20 focus:border-[#0284C7]"
                 >
-                  <optgroup label={`En ${config.grado}`}>
-                    {realSections.map(({ seccion, count }) => (
-                      <option key={`cur-${seccion}`} value={seccion}>
-                        Sección {seccion} ({count} alumnos)
+                  {allSedeSections.map((s) => {
+                    const cur = realSections.find((r) => r.seccion === s.seccion);
+                    return (
+                      <option key={s.seccion} value={s.seccion}>
+                        {cur
+                          ? `Sección ${s.seccion} (${cur.count} alumnos)`
+                          : `Sección ${s.seccion} (${formatGradesShort(s.grades)})`}
                       </option>
-                    ))}
-                  </optgroup>
-                  {allSedeSections.some(
-                    (s) => !realSections.some((r) => r.seccion === s.seccion)
-                  ) && (
-                    <optgroup label={`Otras secciones de ${SEDE_DISPLAY_LABELS[config.sede]}`}>
-                      {allSedeSections
-                        .filter((s) => !realSections.some((r) => r.seccion === s.seccion))
-                        .map((s) => (
-                          <option key={`other-${s.seccion}`} value={s.seccion}>
-                            Sección {s.seccion} ({formatGradesShort(s.grades)})
-                          </option>
-                        ))}
-                    </optgroup>
-                  )}
+                    );
+                  })}
                 </select>
               ) : (
                 <input
@@ -279,12 +269,12 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
             )}
           </div>
 
-          {/* Real 2026 sections quick picker — shows full sede letters clearly */}
+          {/* Real 2026 sections quick picker — clear separation + exact official grade table */}
           {allSedeSections.length > 0 && (
             <div className="space-y-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <label className="block text-sm font-medium text-slate-800">
-                  Secciones reales de {SEDE_DISPLAY_LABELS[config.sede]} ({allSedeSections.map((s) => s.seccion).join(', ')})
+                  Secciones en {config.grado} · {SEDE_DISPLAY_LABELS[config.sede]} ({realSections.length})
                 </label>
                 {expectedCount !== null && (
                   <span className="text-xs text-slate-600 tabular-nums">
@@ -294,38 +284,119 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
                 )}
               </div>
 
-              {/* Buttons for ALL sections of the selected Sede; clicking a section not in current grade switches grade automatically */}
               <div className="flex flex-wrap gap-2">
-                {allSedeSections.map(({ seccion, grades }) => {
-                  const inCurrentGrade = realSections.find((r) => r.seccion === seccion);
+                {realSections.map(({ seccion, count }) => {
                   const active = config.seccion.trim().toUpperCase() === seccion;
+                  const meta = allSedeSections.find((s) => s.seccion === seccion);
                   return (
                     <button
                       key={seccion}
                       type="button"
                       onClick={() => handleSectionSelect(seccion)}
-                      title={`Sección ${seccion}: ${formatGradesShort(grades)}`}
+                      title={
+                        meta
+                          ? `Sección ${seccion}: ${formatGradesShort(meta.grades)}`
+                          : `Sección ${seccion}`
+                      }
                       className={`h-9 px-3 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
                         active
                           ? 'bg-[#0369A1] border-[#0369A1] text-white'
-                          : inCurrentGrade
-                          ? 'bg-white border-slate-300 text-slate-800 hover:bg-sky-50 hover:border-[#0284C7]'
-                          : 'bg-slate-50 border-dashed border-slate-300 text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+                          : 'bg-white border-slate-300 text-slate-800 hover:bg-sky-50 hover:border-[#0284C7]'
                       }`}
                     >
-                      {inCurrentGrade
-                        ? `${seccion} · ${inCurrentGrade.count}`
-                        : `${seccion} (${formatGradesShort(grades)})`}
+                      {seccion} · {count}
                     </button>
                   );
                 })}
               </div>
 
-              <div className="text-xs text-slate-500 leading-relaxed">
-                Distribución oficial:{' '}
-                <strong className="text-slate-700">Chontapaccha</strong> (A–J: 1°–5° · K: 1°–2° · L: solo 1°),{' '}
-                <strong className="text-slate-700">Recoleta</strong> (K: 3°–5° · L: 2°–5° · M y N: 1°–5° · O: 1°–3° · P: 1°–2°),{' '}
-                <strong className="text-slate-700">Turno Tarde</strong> (Q–U: solo 1°).
+              {allSedeSections.some((s) => !realSections.some((r) => r.seccion === s.seccion)) && (
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <span className="text-xs text-slate-500">
+                    En otros grados de este local:
+                  </span>
+                  {allSedeSections
+                    .filter((s) => !realSections.some((r) => r.seccion === s.seccion))
+                    .map(({ seccion, grades }) => (
+                      <button
+                        key={seccion}
+                        type="button"
+                        onClick={() => handleSectionSelect(seccion)}
+                        title={`Cambiar a ${seccion} (${formatGradesShort(grades)})`}
+                        className="h-8 px-2.5 text-xs font-medium rounded-lg border border-dashed border-slate-300 bg-slate-50 text-slate-600 hover:bg-sky-50 hover:border-[#0284C7] hover:text-[#0C4A6E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        {seccion} ({formatGradesShort(grades)})
+                      </button>
+                    ))}
+                </div>
+              )}
+
+              {/* Official reference table matching the exact school distribution */}
+              <div className="rounded-lg border border-sky-200 bg-sky-50/50 overflow-hidden">
+                <table className="w-full text-xs text-left border-collapse">
+                  <thead>
+                    <tr className="bg-sky-100/70 text-[#0C4A6E] border-b border-sky-200">
+                      <th className="py-1.5 px-3 font-semibold">Local</th>
+                      <th className="py-1.5 px-3 font-semibold">Sección</th>
+                      <th className="py-1.5 px-3 font-semibold">Grados</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-sky-100 text-slate-700">
+                    {config.sede === 'Sede Chontapaccha' && (
+                      <>
+                        <tr>
+                          <td className="py-1.5 px-3 font-medium text-slate-900" rowSpan={3}>
+                            Chontapaccha
+                          </td>
+                          <td className="py-1.5 px-3">A a J</td>
+                          <td className="py-1.5 px-3">1.° a 5.°</td>
+                        </tr>
+                        <tr>
+                          <td className="py-1.5 px-3">K</td>
+                          <td className="py-1.5 px-3">1.° y 2.°</td>
+                        </tr>
+                        <tr>
+                          <td className="py-1.5 px-3">L</td>
+                          <td className="py-1.5 px-3">solo 1.°</td>
+                        </tr>
+                      </>
+                    )}
+                    {config.sede === 'Sede La Recoleta' && (
+                      <>
+                        <tr>
+                          <td className="py-1.5 px-3 font-medium text-slate-900" rowSpan={5}>
+                            Recoleta
+                          </td>
+                          <td className="py-1.5 px-3">K</td>
+                          <td className="py-1.5 px-3">3.°, 4.° y 5.°</td>
+                        </tr>
+                        <tr>
+                          <td className="py-1.5 px-3">L</td>
+                          <td className="py-1.5 px-3">2.°, 3.°, 4.° y 5.°</td>
+                        </tr>
+                        <tr>
+                          <td className="py-1.5 px-3">M y N</td>
+                          <td className="py-1.5 px-3">1.° a 5.°</td>
+                        </tr>
+                        <tr>
+                          <td className="py-1.5 px-3">O</td>
+                          <td className="py-1.5 px-3">1.°, 2.° y 3.°</td>
+                        </tr>
+                        <tr>
+                          <td className="py-1.5 px-3">P</td>
+                          <td className="py-1.5 px-3">1.° y 2.°</td>
+                        </tr>
+                      </>
+                    )}
+                    {config.sede === 'Turno Tarde Chontapaccha' && (
+                      <tr>
+                        <td className="py-1.5 px-3 font-medium text-slate-900">Turno Tarde</td>
+                        <td className="py-1.5 px-3">Q a U</td>
+                        <td className="py-1.5 px-3">solo 1.°</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
           )}

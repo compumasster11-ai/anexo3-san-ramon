@@ -1,327 +1,1108 @@
+import {
+  AlignmentType,
+  BorderStyle,
+  Document,
+  ImageRun,
+  Packer,
+  PageBreak,
+  Paragraph,
+  ShadingType,
+  Table,
+  TableCell,
+  TableLayoutType,
+  TableRow,
+  TextRun,
+  VerticalAlign,
+  WidthType,
+} from 'docx';
 import type { ClassroomConfig, StudentRecord } from '../types';
 import { NOTA_LABELS, SEDE_DISPLAY_LABELS, getViveConMulti } from './templates';
 
-function escapeHtml(value: string): string {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+// A4 Portrait: 210mm x 297mm = 11906 x 16838 twips (DXA)
+// Margins: left/right 680 twips (~1.2cm), top 540 twips (~0.95cm), bottom 480 twips (~0.85cm)
+const PAGE_WIDTH = 11906;
+const PAGE_HEIGHT = 16838;
+const MARGIN_X = 680;
+const MARGIN_TOP = 520;
+const MARGIN_BOTTOM = 460;
+const CONTENT_WIDTH = PAGE_WIDTH - MARGIN_X * 2; // 10546 twips
+
+const FONT = 'Arial';
+const CREST_URL = '/assets/aistudio/INSIGNIA_db8811a1.png';
+
+const SOLID_BORDER = { style: BorderStyle.SINGLE, size: 6, color: '000000' } as const;
+const NO_BORDER = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' } as const;
+
+const ALL_SOLID_BORDERS = {
+  top: SOLID_BORDER,
+  bottom: SOLID_BORDER,
+  left: SOLID_BORDER,
+  right: SOLID_BORDER,
+};
+
+const ALL_NO_BORDERS = {
+  top: NO_BORDER,
+  bottom: NO_BORDER,
+  left: NO_BORDER,
+  right: NO_BORDER,
+};
+
+const TABLE_BORDERS = {
+  top: SOLID_BORDER,
+  bottom: SOLID_BORDER,
+  left: SOLID_BORDER,
+  right: SOLID_BORDER,
+  insideHorizontal: SOLID_BORDER,
+  insideVertical: SOLID_BORDER,
+};
+
+const TABLE_NO_BORDERS = {
+  top: NO_BORDER,
+  bottom: NO_BORDER,
+  left: NO_BORDER,
+  right: NO_BORDER,
+  insideHorizontal: NO_BORDER,
+  insideVertical: NO_BORDER,
+};
+
+const CELL_MARGIN_COMPACT = { top: 45, bottom: 45, left: 75, right: 75 };
+const CELL_MARGIN_TINY = { top: 32, bottom: 32, left: 60, right: 60 };
+const CELL_MARGIN_BOX = { top: 65, bottom: 65, left: 95, right: 95 };
+
+let cachedCrestBytes: Uint8Array | null | undefined;
+
+async function loadCrestBytes(): Promise<Uint8Array | null> {
+  if (cachedCrestBytes !== undefined) return cachedCrestBytes;
+  try {
+    const res = await fetch(CREST_URL);
+    if (!res.ok) {
+      cachedCrestBytes = null;
+      return null;
+    }
+    const buf = await res.arrayBuffer();
+    cachedCrestBytes = new Uint8Array(buf);
+    return cachedCrestBytes;
+  } catch {
+    cachedCrestBytes = null;
+    return null;
+  }
 }
 
-function formatLinesHtml(text: string): string {
+function run(
+  text: string,
+  opts?: { bold?: boolean; size?: number; color?: string }
+): TextRun {
+  return new TextRun({
+    text: String(text ?? ''),
+    font: FONT,
+    size: opts?.size ?? 16, // 8pt default
+    bold: opts?.bold ?? false,
+    color: opts?.color ?? '000000',
+  });
+}
+
+function para(
+  children: (TextRun | ImageRun | PageBreak)[],
+  opts?: {
+    align?: (typeof AlignmentType)[keyof typeof AlignmentType];
+    spaceBefore?: number;
+    spaceAfter?: number;
+    line?: number;
+  }
+): Paragraph {
+  return new Paragraph({
+    children,
+    alignment: opts?.align ?? AlignmentType.LEFT,
+    spacing: {
+      before: opts?.spaceBefore ?? 0,
+      after: opts?.spaceAfter ?? 0,
+      line: opts?.line ?? 220,
+    },
+  });
+}
+
+function multiLineParagraphs(text: string, size = 16): Paragraph[] {
   const lines = String(text ?? '')
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
-  if (!lines.length) return '&nbsp;';
-  return lines.map((line) => `<div>${escapeHtml(line)}</div>`).join('');
+  if (!lines.length) {
+    return [para([run(' ', { size })])];
+  }
+  return lines.map((line, idx) =>
+    para([run(line, { size })], {
+      spaceAfter: idx < lines.length - 1 ? 25 : 0,
+      line: 215,
+    })
+  );
 }
 
-function mineduHeaderHtml(): string {
-  return `
-    <table class="minedu-hdr" cellspacing="0" cellpadding="0">
-      <tr>
-        <td style="width:28%;padding:4px;">
-          <table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;">
-            <tr>
-              <td style="background:#dc2626;color:#ffffff;font-weight:bold;font-size:9pt;padding:6px 6px;border:none;text-align:center;width:38%;">PERÚ</td>
-              <td style="background:#64748b;color:#ffffff;font-size:7.5pt;padding:4px 6px;border:none;line-height:1.15;">Ministerio<br/>de Educación</td>
-            </tr>
-          </table>
-        </td>
-        <td style="width:53%;text-align:center;padding:4px 6px;">
-          <div style="font-weight:bold;font-size:8.5pt;">NORMA TÉCNICA</div>
-          <div style="font-size:6.8pt;line-height:1.18;margin-top:2px;">
-            NORMA TÉCNICA QUE REGULA EL AÑO ESCOLAR 2027 EN LAS<br/>
-            INSTITUCIONES Y PROGRAMAS EDUCATIVOS PÚBLICOS Y PRIVADOS DE LA<br/>
-            EDUCACIÓN BÁSICA
-          </div>
-        </td>
-        <td style="width:19%;text-align:center;vertical-align:top;padding:4px;">
-          <div style="font-weight:bold;font-size:8pt;">Código</div>
-          <div style="margin-top:6px;font-size:9pt;">-</div>
-        </td>
-      </tr>
-    </table>
-  `;
+function sectionHeader(text: string, spaceBefore = 135): Paragraph {
+  return para([run(text, { bold: true, size: 18 })], {
+    spaceBefore,
+    spaceAfter: 50,
+    line: 220,
+  });
 }
 
-function altCellHtml(label: string, selected: boolean): string {
-  return `
-    <td style="width:15.5%;vertical-align:top;padding:4px 5px;font-size:8.2pt;">
-      ${escapeHtml(label)}${selected ? '&nbsp;&nbsp;<b style="font-size:9.5pt;">X</b>' : ''}
-    </td>
-  `;
+function boxLabel(text: string, spaceBefore = 75): Paragraph {
+  return para([run(text, { size: 16 })], {
+    spaceBefore,
+    spaceAfter: 30,
+    line: 210,
+  });
 }
 
-function freqCellHtml(selected: boolean): string {
-  return `<td style="width:14.5%;text-align:center;vertical-align:middle;font-weight:bold;font-size:9.5pt;">${selected ? 'X' : '&nbsp;'}</td>`;
+function borderedBox(text: string, minHeightDxa = 680): Table {
+  return new Table({
+    width: { size: CONTENT_WIDTH, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [CONTENT_WIDTH],
+    borders: TABLE_BORDERS,
+    rows: [
+      new TableRow({
+        height: { value: minHeightDxa, rule: 'atLeast' },
+        children: [
+          new TableCell({
+            width: { size: CONTENT_WIDTH, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_BOX,
+            verticalAlign: VerticalAlign.TOP,
+            children: multiLineParagraphs(text, 16),
+          }),
+        ],
+      }),
+    ],
+  });
 }
 
-export function buildSingleFichaHtml(config: ClassroomConfig, student: StudentRecord): string {
+function buildMineduHeader(): Table {
+  const c1 = 2953; // 28%
+  const c2 = 5589; // 53%
+  const c3 = CONTENT_WIDTH - c1 - c2; // 2004 (19%)
+
+  // Nested PERÚ | Ministerio de Educación badge
+  const badgeLeft = 1040;
+  const badgeRight = 1720;
+  const peruBadge = new Table({
+    width: { size: badgeLeft + badgeRight, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [badgeLeft, badgeRight],
+    borders: TABLE_NO_BORDERS,
+    rows: [
+      new TableRow({
+        height: { value: 520, rule: 'atLeast' },
+        children: [
+          new TableCell({
+            width: { size: badgeLeft, type: WidthType.DXA },
+            borders: ALL_NO_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'DC2626' },
+            verticalAlign: VerticalAlign.CENTER,
+            margins: { top: 40, bottom: 40, left: 60, right: 60 },
+            children: [
+              para([run('PERÚ', { bold: true, size: 17, color: 'FFFFFF' })], {
+                align: AlignmentType.CENTER,
+                line: 200,
+              }),
+            ],
+          }),
+          new TableCell({
+            width: { size: badgeRight, type: WidthType.DXA },
+            borders: ALL_NO_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: '64748B' },
+            verticalAlign: VerticalAlign.CENTER,
+            margins: { top: 35, bottom: 35, left: 85, right: 60 },
+            children: [
+              para([run('Ministerio', { size: 15, color: 'FFFFFF' })], {
+                line: 175,
+              }),
+              para([run('de Educación', { size: 15, color: 'FFFFFF' })], {
+                line: 175,
+              }),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+
+  return new Table({
+    width: { size: CONTENT_WIDTH, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [c1, c2, c3],
+    borders: TABLE_BORDERS,
+    rows: [
+      new TableRow({
+        children: [
+          new TableCell({
+            width: { size: c1, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            verticalAlign: VerticalAlign.CENTER,
+            margins: { top: 55, bottom: 55, left: 80, right: 80 },
+            children: [peruBadge],
+          }),
+          new TableCell({
+            width: { size: c2, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            verticalAlign: VerticalAlign.CENTER,
+            margins: { top: 50, bottom: 50, left: 100, right: 100 },
+            children: [
+              para([run('NORMA TÉCNICA', { bold: true, size: 16 })], {
+                align: AlignmentType.CENTER,
+                spaceAfter: 25,
+                line: 190,
+              }),
+              para(
+                [
+                  run(
+                    'NORMA TÉCNICA QUE REGULA EL AÑO ESCOLAR 2027 EN LAS INSTITUCIONES Y PROGRAMAS EDUCATIVOS PÚBLICOS Y PRIVADOS DE LA EDUCACIÓN BÁSICA',
+                    { size: 12.5 }
+                  ),
+                ],
+                { align: AlignmentType.CENTER, line: 170 }
+              ),
+            ],
+          }),
+          new TableCell({
+            width: { size: c3, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            verticalAlign: VerticalAlign.TOP,
+            margins: { top: 50, bottom: 50, left: 80, right: 80 },
+            children: [
+              para([run('Código', { bold: true, size: 15 })], {
+                align: AlignmentType.CENTER,
+                spaceAfter: 60,
+                line: 185,
+              }),
+              para([run('-', { size: 17 })], {
+                align: AlignmentType.CENTER,
+                line: 185,
+              }),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+}
+
+function buildTitleBanner(config: ClassroomConfig, crestBytes: Uint8Array | null): Table {
+  const sideW = 1400;
+  const midW = CONTENT_WIDTH - sideW * 2;
+
+  const crestChildren: Paragraph[] = crestBytes
+    ? [
+        para(
+          [
+            new ImageRun({
+              type: 'png',
+              data: crestBytes,
+              transformation: { width: 41, height: 50 },
+              altText: {
+                title: 'Insignia San Ramón',
+                description: 'Insignia oficial de la I.E. Emblemática San Ramón de Cajamarca',
+                name: 'insignia_san_ramon',
+              },
+            }),
+          ],
+          { align: AlignmentType.RIGHT, line: 200 }
+        ),
+      ]
+    : [para([run(' ')])];
+
+  return new Table({
+    width: { size: CONTENT_WIDTH, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [sideW, midW, sideW],
+    borders: TABLE_NO_BORDERS,
+    rows: [
+      new TableRow({
+        children: [
+          new TableCell({
+            width: { size: sideW, type: WidthType.DXA },
+            borders: ALL_NO_BORDERS,
+            verticalAlign: VerticalAlign.CENTER,
+            margins: { top: 80, bottom: 40, left: 0, right: 120 },
+            children: crestChildren,
+          }),
+          new TableCell({
+            width: { size: midW, type: WidthType.DXA },
+            borders: ALL_NO_BORDERS,
+            verticalAlign: VerticalAlign.CENTER,
+            margins: { top: 80, bottom: 40, left: 40, right: 40 },
+            children: [
+              para([run('ANEXO N° 3', { bold: true, size: 21 })], {
+                align: AlignmentType.CENTER,
+                spaceAfter: 20,
+                line: 230,
+              }),
+              para(
+                [run('FICHA DE TRAYECTORIA EDUCATIVA DEL ESTUDIANTE', { bold: true, size: 21 })],
+                {
+                  align: AlignmentType.CENTER,
+                  spaceAfter: 25,
+                  line: 230,
+                }
+              ),
+              para(
+                [
+                  run(
+                    `I.E. Emblemática “San Ramón” — Cajamarca · AÑO ${config.anio || '2026'}`,
+                    { bold: true, size: 17, color: '0C4A6E' }
+                  ),
+                ],
+                {
+                  align: AlignmentType.CENTER,
+                  line: 215,
+                }
+              ),
+            ],
+          }),
+          new TableCell({
+            width: { size: sideW, type: WidthType.DXA },
+            borders: ALL_NO_BORDERS,
+            children: [para([run(' ')])],
+          }),
+        ],
+      }),
+    ],
+  });
+}
+
+function altCell(label: string, selected: boolean, width: number): TableCell {
+  const runs: TextRun[] = [run(label, { size: 15.5 })];
+  if (selected) {
+    runs.push(run('   X', { bold: true, size: 18 }));
+  }
+  return new TableCell({
+    width: { size: width, type: WidthType.DXA },
+    borders: ALL_SOLID_BORDERS,
+    verticalAlign: VerticalAlign.TOP,
+    margins: CELL_MARGIN_COMPACT,
+    children: [para(runs, { line: 205 })],
+  });
+}
+
+function freqCell(selected: boolean, width: number): TableCell {
+  return new TableCell({
+    width: { size: width, type: WidthType.DXA },
+    borders: ALL_SOLID_BORDERS,
+    verticalAlign: VerticalAlign.CENTER,
+    margins: CELL_MARGIN_TINY,
+    children: [
+      para([run(selected ? 'X' : ' ', { bold: true, size: 18 })], {
+        align: AlignmentType.CENTER,
+        line: 200,
+      }),
+    ],
+  });
+}
+
+function buildStudentChildren(
+  config: ClassroomConfig,
+  student: StudentRecord,
+  crestBytes: Uint8Array | null,
+  includeTrailingPageBreak: boolean
+): (Paragraph | Table)[] {
   const tutor = config.tutor.trim() || '_______________________________';
   const sedeLabel = SEDE_DISPLAY_LABELS[config.sede] || config.sede;
   const viveMulti = getViveConMulti(student);
 
-  const areasRows = config.areasSeleccionadas
-    .map((area) => {
-      const entry = student.areasLogros[area] || {
-        nota: 'A' as const,
-        descripcion: 'Alcanza los aprendizajes esperados del grado.',
-      };
-      const notaDesc = NOTA_LABELS[entry.nota]?.split(' - ')[1] || '';
-      return `
-        <tr>
-          <td style="width:29%;font-weight:bold;">${escapeHtml(area)}</td>
-          <td style="width:71%;">
-            <b>${escapeHtml(entry.nota)}</b>${notaDesc ? ` (${escapeHtml(notaDesc)})` : ''} &mdash; ${escapeHtml(entry.descripcion)}
-          </td>
-        </tr>
-      `;
-    })
-    .join('');
+  // Section I column widths
+  const s1L = 4535;
+  const s1R = CONTENT_WIDTH - s1L;
 
-  return `
-    <!-- PÁGINA 1 DE 2 -->
-    <div class="ficha-page">
-      ${mineduHeaderHtml()}
+  const sectionIRow = (label: string, value: string, boldValue = false) =>
+    new TableRow({
+      children: [
+        new TableCell({
+          width: { size: s1L, type: WidthType.DXA },
+          borders: ALL_SOLID_BORDERS,
+          shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F1F5F9' },
+          margins: CELL_MARGIN_COMPACT,
+          verticalAlign: VerticalAlign.CENTER,
+          children: [para([run(`•  ${label}`, { size: 15.5 })], { line: 205 })],
+        }),
+        new TableCell({
+          width: { size: s1R, type: WidthType.DXA },
+          borders: ALL_SOLID_BORDERS,
+          margins: CELL_MARGIN_COMPACT,
+          verticalAlign: VerticalAlign.CENTER,
+          children: [para([run(value, { bold: boldValue, size: 16 })], { line: 205 })],
+        }),
+      ],
+    });
 
-      <table cellspacing="0" cellpadding="0" style="width:100%;border:none;margin:6px 0 8px;">
-        <tr>
-          <td style="border:none;width:16%;text-align:right;vertical-align:middle;padding-right:8px;">
-            <img src="${escapeHtml((typeof window !== 'undefined' ? window.location.origin : '') + '/assets/aistudio/INSIGNIA_db8811a1.png')}" width="44" height="54" alt="Insignia San Ramón" />
-          </td>
-          <td style="border:none;width:68%;text-align:center;vertical-align:middle;">
-            <div style="font-size:11pt;font-weight:bold;">ANEXO N° 3</div>
-            <div style="font-size:11pt;font-weight:bold;">FICHA DE TRAYECTORIA EDUCATIVA DEL ESTUDIANTE</div>
-            <div style="font-size:9.2pt;font-weight:bold;color:#0c4a6e;">I.E. Emblemática &ldquo;San Ramón&rdquo; &mdash; Cajamarca &middot; AÑO ${escapeHtml(config.anio || '2026')}</div>
-          </td>
-          <td style="border:none;width:16%;">&nbsp;</td>
-        </tr>
-      </table>
+  const sectionITable = new Table({
+    width: { size: CONTENT_WIDTH, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [s1L, s1R],
+    borders: TABLE_BORDERS,
+    rows: [
+      sectionIRow('NOMBRES Y APELLIDOS:', student.name, true),
+      sectionIRow('EDAD:', student.edad ? `${student.edad} años` : ''),
+      sectionIRow(
+        'GRADO CURSADO:',
+        `${config.grado}, sección “${config.seccion}” — ${sedeLabel}`
+      ),
+      sectionIRow(
+        'NÚMERO DE HERMANOS Y LUGAR QUE OCUPA:',
+        `${student.hermanos || ''}${student.contacto ? `${student.hermanos ? ' · ' : ''}Contacto PPFF: ${student.contacto}` : ''}`
+      ),
+    ],
+  });
 
-      <p style="margin:0 0 10px;font-size:8.8pt;">
-        La presente ficha consigna información sobre tu estudiante respecto de su trayectoria en el año anterior.
-      </p>
+  // Section II column widths
+  const s2Item = 3106;
+  const s2Alt = 1635;
+  const s2Obs = CONTENT_WIDTH - s2Item - s2Alt * 3; // 2535
 
-      <div class="sec-hdr">I.&nbsp;&nbsp;&nbsp;&nbsp;DATOS GENERALES</div>
-      <table class="ficha-tbl">
-        <tr>
-          <td style="width:43%;background:#f1f5f9;">&bull;&nbsp;&nbsp;NOMBRES Y APELLIDOS:</td>
-          <td style="width:57%;"><b>${escapeHtml(student.name)}</b></td>
-        </tr>
-        <tr>
-          <td style="background:#f1f5f9;">&bull;&nbsp;&nbsp;EDAD:</td>
-          <td>${escapeHtml(student.edad ? `${student.edad} años` : '')}</td>
-        </tr>
-        <tr>
-          <td style="background:#f1f5f9;">&bull;&nbsp;&nbsp;GRADO CURSADO:</td>
-          <td>${escapeHtml(config.grado)}, sección &ldquo;${escapeHtml(config.seccion)}&rdquo; &mdash; ${escapeHtml(sedeLabel)}</td>
-        </tr>
-        <tr>
-          <td style="background:#f1f5f9;">&bull;&nbsp;&nbsp;NÚMERO DE HERMANOS Y LUGAR QUE OCUPA:</td>
-          <td>${escapeHtml(student.hermanos || '')}${student.contacto ? ` &middot; Contacto PPFF: ${escapeHtml(student.contacto)}` : ''}</td>
-        </tr>
-      </table>
-
-      <div class="sec-hdr">II.&nbsp;&nbsp;&nbsp;ESTUDIANTE Y FAMILIA</div>
-      <table class="ficha-tbl">
-        <tr>
-          <th style="width:29.5%;text-align:center;">ÍTEMS</th>
-          <th colspan="3" style="text-align:center;">Alternativas</th>
-          <th style="width:24%;text-align:center;">Observaciones</th>
-        </tr>
-        <tr>
-          <td>El estudiante vive con (marque una o más alternativas)</td>
-          ${altCellHtml('Madre', viveMulti.includes('Madre'))}
-          ${altCellHtml('Padre', viveMulti.includes('Padre'))}
-          ${altCellHtml('Otro familiar o cuidador', viveMulti.includes('Otro familiar o cuidador'))}
-          <td style="font-size:8pt;">${escapeHtml(student.viveConObs)}</td>
-        </tr>
-        <tr>
-          <td>La familia participa de las actividades del aula/ la escuela (marque sólo una)</td>
-          ${altCellHtml('Siempre', student.participacionFamilia === 'Siempre')}
-          ${altCellHtml('Ocasionalmente', student.participacionFamilia === 'Ocasionalmente')}
-          ${altCellHtml('Casi Nunca', student.participacionFamilia === 'Casi Nunca')}
-          <td style="font-size:8pt;">${escapeHtml(student.participacionObs)}</td>
-        </tr>
-        <tr>
-          <td>Existe una comunicación fluida entre el docente y la familia (marque sólo una)</td>
-          ${altCellHtml('Siempre', student.comunicacionFamilia === 'Siempre')}
-          ${altCellHtml('Ocasionalmente', student.comunicacionFamilia === 'Ocasionalmente')}
-          ${altCellHtml('Casi Nunca', student.comunicacionFamilia === 'Casi Nunca')}
-          <td style="font-size:8pt;">${escapeHtml(student.comunicacionObs)}</td>
-        </tr>
-        <tr>
-          <td>La situación familiar ha afectado el desenvolvimiento del estudiante en la escuela (marque sólo una)</td>
-          ${altCellHtml(
+  const sectionIITable = new Table({
+    width: { size: CONTENT_WIDTH, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [s2Item, s2Alt, s2Alt, s2Alt, s2Obs],
+    borders: TABLE_BORDERS,
+    rows: [
+      new TableRow({
+        tableHeader: true,
+        children: [
+          new TableCell({
+            width: { size: s2Item, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_COMPACT,
+            verticalAlign: VerticalAlign.CENTER,
+            children: [
+              para([run('ÍTEMS', { bold: true, size: 16 })], {
+                align: AlignmentType.CENTER,
+              }),
+            ],
+          }),
+          new TableCell({
+            width: { size: s2Alt * 3, type: WidthType.DXA },
+            columnSpan: 3,
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_COMPACT,
+            verticalAlign: VerticalAlign.CENTER,
+            children: [
+              para([run('Alternativas', { bold: true, size: 16 })], {
+                align: AlignmentType.CENTER,
+              }),
+            ],
+          }),
+          new TableCell({
+            width: { size: s2Obs, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_COMPACT,
+            verticalAlign: VerticalAlign.CENTER,
+            children: [
+              para([run('Observaciones', { bold: true, size: 16 })], {
+                align: AlignmentType.CENTER,
+              }),
+            ],
+          }),
+        ],
+      }),
+      new TableRow({
+        children: [
+          new TableCell({
+            width: { size: s2Item, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_COMPACT,
+            children: [
+              para([run('El estudiante vive con (marque una o más alternativas)', { size: 15.5 })], {
+                line: 205,
+              }),
+            ],
+          }),
+          altCell('Madre', viveMulti.includes('Madre'), s2Alt),
+          altCell('Padre', viveMulti.includes('Padre'), s2Alt),
+          altCell('Otro familiar o cuidador', viveMulti.includes('Otro familiar o cuidador'), s2Alt),
+          new TableCell({
+            width: { size: s2Obs, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_COMPACT,
+            children: [para([run(student.viveConObs || ' ', { size: 15 })], { line: 200 })],
+          }),
+        ],
+      }),
+      new TableRow({
+        children: [
+          new TableCell({
+            width: { size: s2Item, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_COMPACT,
+            children: [
+              para(
+                [
+                  run('La familia participa de las actividades del aula/ la escuela (marque sólo una)', {
+                    size: 15.5,
+                  }),
+                ],
+                { line: 205 }
+              ),
+            ],
+          }),
+          altCell('Siempre', student.participacionFamilia === 'Siempre', s2Alt),
+          altCell('Ocasionalmente', student.participacionFamilia === 'Ocasionalmente', s2Alt),
+          altCell('Casi Nunca', student.participacionFamilia === 'Casi Nunca', s2Alt),
+          new TableCell({
+            width: { size: s2Obs, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_COMPACT,
+            children: [para([run(student.participacionObs || ' ', { size: 15 })], { line: 200 })],
+          }),
+        ],
+      }),
+      new TableRow({
+        children: [
+          new TableCell({
+            width: { size: s2Item, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_COMPACT,
+            children: [
+              para(
+                [
+                  run('Existe una comunicación fluida entre el docente y la familia (marque sólo una)', {
+                    size: 15.5,
+                  }),
+                ],
+                { line: 205 }
+              ),
+            ],
+          }),
+          altCell('Siempre', student.comunicacionFamilia === 'Siempre', s2Alt),
+          altCell('Ocasionalmente', student.comunicacionFamilia === 'Ocasionalmente', s2Alt),
+          altCell('Casi Nunca', student.comunicacionFamilia === 'Casi Nunca', s2Alt),
+          new TableCell({
+            width: { size: s2Obs, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_COMPACT,
+            children: [para([run(student.comunicacionObs || ' ', { size: 15 })], { line: 200 })],
+          }),
+        ],
+      }),
+      new TableRow({
+        children: [
+          new TableCell({
+            width: { size: s2Item, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_COMPACT,
+            children: [
+              para(
+                [
+                  run(
+                    'La situación familiar ha afectado el desenvolvimiento del estudiante en la escuela (marque sólo una)',
+                    { size: 15.5 }
+                  ),
+                ],
+                { line: 205 }
+              ),
+            ],
+          }),
+          altCell(
             'Sí, en relación con sus aprendizajes y comportamiento',
             student.situacionAfecta === 'Sí, en relación con sus aprendizajes y comportamiento' ||
-              student.situacionAfecta === 'Sí, en relación con sus aprendizajes'
-          )}
-          ${altCellHtml(
+              student.situacionAfecta === 'Sí, en relación con sus aprendizajes',
+            s2Alt
+          ),
+          altCell(
             'Sí, en relación con su comportamiento',
-            student.situacionAfecta === 'Sí, en relación con su comportamiento'
-          )}
-          ${altCellHtml('No ha sido afectado', student.situacionAfecta === 'No ha sido afectado')}
-          <td style="font-size:8pt;">${escapeHtml(student.situacionAfectaObs)}</td>
-        </tr>
-        <tr>
-          <td>La familia brinda apoyo específico al estudiante en relación a su aprendizaje y su comportamiento (marque sólo una)</td>
-          ${altCellHtml('Siempre', student.apoyoFamilia === 'Siempre')}
-          ${altCellHtml('Ocasionalmente', student.apoyoFamilia === 'Ocasionalmente')}
-          ${altCellHtml('Casi Nunca', student.apoyoFamilia === 'Casi Nunca')}
-          <td style="font-size:8pt;">${escapeHtml(student.apoyoFamiliaObs)}</td>
-        </tr>
-      </table>
+            student.situacionAfecta === 'Sí, en relación con su comportamiento',
+            s2Alt
+          ),
+          altCell('No ha sido afectado', student.situacionAfecta === 'No ha sido afectado', s2Alt),
+          new TableCell({
+            width: { size: s2Obs, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_COMPACT,
+            children: [para([run(student.situacionAfectaObs || ' ', { size: 15 })], { line: 200 })],
+          }),
+        ],
+      }),
+      new TableRow({
+        children: [
+          new TableCell({
+            width: { size: s2Item, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_COMPACT,
+            children: [
+              para(
+                [
+                  run(
+                    'La familia brinda apoyo específico al estudiante en relación a su aprendizaje y su comportamiento (marque sólo una)',
+                    { size: 15.5 }
+                  ),
+                ],
+                { line: 205 }
+              ),
+            ],
+          }),
+          altCell('Siempre', student.apoyoFamilia === 'Siempre', s2Alt),
+          altCell('Ocasionalmente', student.apoyoFamilia === 'Ocasionalmente', s2Alt),
+          altCell('Casi Nunca', student.apoyoFamilia === 'Casi Nunca', s2Alt),
+          new TableCell({
+            width: { size: s2Obs, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_COMPACT,
+            children: [para([run(student.apoyoFamiliaObs || ' ', { size: 15 })], { line: 200 })],
+          }),
+        ],
+      }),
+    ],
+  });
 
-      <div class="sec-hdr">III.&nbsp;&nbsp;ESTUDIANTE</div>
-      <div class="lbl-box">Fortalezas, cualidades o intereses destacados durante el año escolar</div>
-      <div class="txt-box">${formatLinesHtml(student.fortalezas)}</div>
+  // Section IV — Áreas
+  const s4L = 3058;
+  const s4R = CONTENT_WIDTH - s4L;
+  const compactAreas = config.areasSeleccionadas.length > 9;
+  const areaFont = compactAreas ? 14.5 : 15.5;
+  const areaMargin = compactAreas
+    ? { top: 28, bottom: 28, left: 65, right: 65 }
+    : CELL_MARGIN_COMPACT;
 
-      <div class="lbl-box">Debilidades, limitaciones, o necesidades (emocionales, físicas u otras) identificadas en el estudiante</div>
-      <div class="txt-box">${formatLinesHtml(student.debilidades)}</div>
+  const sectionIVTable = new Table({
+    width: { size: CONTENT_WIDTH, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [s4L, s4R],
+    borders: TABLE_BORDERS,
+    rows: [
+      new TableRow({
+        tableHeader: true,
+        children: [
+          new TableCell({
+            width: { size: s4L, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: areaMargin,
+            verticalAlign: VerticalAlign.CENTER,
+            children: [
+              para([run('Áreas', { bold: true, size: 16 })], { align: AlignmentType.CENTER }),
+            ],
+          }),
+          new TableCell({
+            width: { size: s4R, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: areaMargin,
+            verticalAlign: VerticalAlign.CENTER,
+            children: [
+              para([run('Calificación y descripción de los logros obtenidos', { bold: true, size: 16 })], {
+                align: AlignmentType.CENTER,
+              }),
+            ],
+          }),
+        ],
+      }),
+      ...config.areasSeleccionadas.map((area) => {
+        const entry = student.areasLogros[area] || {
+          nota: 'A' as const,
+          descripcion: 'Alcanza los aprendizajes esperados del grado.',
+        };
+        const notaDesc = NOTA_LABELS[entry.nota]?.split(' - ')[1] || '';
+        return new TableRow({
+          children: [
+            new TableCell({
+              width: { size: s4L, type: WidthType.DXA },
+              borders: ALL_SOLID_BORDERS,
+              margins: areaMargin,
+              verticalAlign: VerticalAlign.CENTER,
+              children: [para([run(area, { bold: true, size: areaFont })], { line: 195 })],
+            }),
+            new TableCell({
+              width: { size: s4R, type: WidthType.DXA },
+              borders: ALL_SOLID_BORDERS,
+              margins: areaMargin,
+              verticalAlign: VerticalAlign.CENTER,
+              children: [
+                para(
+                  [
+                    run(entry.nota, { bold: true, size: areaFont }),
+                    run(
+                      `${notaDesc ? ` (${notaDesc})` : ''} — ${entry.descripcion}`,
+                      { size: areaFont }
+                    ),
+                  ],
+                  { line: 195 }
+                ),
+              ],
+            }),
+          ],
+        });
+      }),
+    ],
+  });
 
-      <div class="lbl-box">Descripción de la relación del estudiante con sus compañeros en el aula, los recreos, y otras actividades.</div>
-      <div class="txt-box">${formatLinesHtml(student.relacionCompaneros)}</div>
+  // Section V — Asistencia y puntualidad
+  const s5Item = 3058;
+  const s5Freq = 1529;
+  const s5Desc = CONTENT_WIDTH - s5Item - s5Freq * 3; // 2901
 
-      <div style="text-align:right;font-size:7.8pt;color:#475569;margin-top:10px;">
-        Página 1 de 2 &middot; Anexo N.° 3 &mdash; I.E.E. &ldquo;San Ramón&rdquo;
-      </div>
-    </div>
+  const attendanceRow = (
+    itemText: string,
+    selected: 'Siempre' | 'Ocasionalmente' | 'Casi Nunca',
+    obs: string
+  ) =>
+    new TableRow({
+      children: [
+        new TableCell({
+          width: { size: s5Item, type: WidthType.DXA },
+          borders: ALL_SOLID_BORDERS,
+          margins: CELL_MARGIN_TINY,
+          verticalAlign: VerticalAlign.CENTER,
+          children: [para([run(itemText, { size: 15 })], { line: 195 })],
+        }),
+        freqCell(selected === 'Siempre', s5Freq),
+        freqCell(selected === 'Ocasionalmente', s5Freq),
+        freqCell(selected === 'Casi Nunca', s5Freq),
+        new TableCell({
+          width: { size: s5Desc, type: WidthType.DXA },
+          borders: ALL_SOLID_BORDERS,
+          margins: CELL_MARGIN_TINY,
+          verticalAlign: VerticalAlign.CENTER,
+          children: [para([run(obs || ' ', { size: 14.5 })], { line: 195 })],
+        }),
+      ],
+    });
 
-    <!-- PÁGINA 2 DE 2 -->
-    <div class="ficha-page">
-      ${mineduHeaderHtml()}
+  const sectionVTable = new Table({
+    width: { size: CONTENT_WIDTH, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [s5Item, s5Freq, s5Freq, s5Freq, s5Desc],
+    borders: TABLE_BORDERS,
+    rows: [
+      new TableRow({
+        tableHeader: true,
+        children: [
+          new TableCell({
+            width: { size: s5Item, type: WidthType.DXA },
+            rowSpan: 2,
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_TINY,
+            verticalAlign: VerticalAlign.CENTER,
+            children: [
+              para([run('ÍTEMS', { bold: true, size: 15.5 })], { align: AlignmentType.CENTER }),
+            ],
+          }),
+          new TableCell({
+            width: { size: s5Freq * 3, type: WidthType.DXA },
+            columnSpan: 3,
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_TINY,
+            verticalAlign: VerticalAlign.CENTER,
+            children: [
+              para([run('Alternativas', { bold: true, size: 15.5 })], {
+                align: AlignmentType.CENTER,
+              }),
+            ],
+          }),
+          new TableCell({
+            width: { size: s5Desc, type: WidthType.DXA },
+            rowSpan: 2,
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_TINY,
+            verticalAlign: VerticalAlign.CENTER,
+            children: [
+              para([run('Describa brevemente', { bold: true, size: 15.5 })], {
+                align: AlignmentType.CENTER,
+              }),
+            ],
+          }),
+        ],
+      }),
+      new TableRow({
+        tableHeader: true,
+        children: [
+          new TableCell({
+            width: { size: s5Freq, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_TINY,
+            verticalAlign: VerticalAlign.CENTER,
+            children: [
+              para([run('Siempre', { bold: true, size: 14.5 })], { align: AlignmentType.CENTER }),
+            ],
+          }),
+          new TableCell({
+            width: { size: s5Freq, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_TINY,
+            verticalAlign: VerticalAlign.CENTER,
+            children: [
+              para([run('Ocasionalmente', { bold: true, size: 14.5 })], {
+                align: AlignmentType.CENTER,
+              }),
+            ],
+          }),
+          new TableCell({
+            width: { size: s5Freq, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_TINY,
+            verticalAlign: VerticalAlign.CENTER,
+            children: [
+              para([run('Casi Nunca', { bold: true, size: 14.5 })], {
+                align: AlignmentType.CENTER,
+              }),
+            ],
+          }),
+        ],
+      }),
+      attendanceRow(
+        'El estudiante asiste a la escuela regularmente.',
+        student.asisteRegularmente,
+        student.asisteObs
+      ),
+      attendanceRow(
+        'El estudiante llega a la escuela puntualmente.',
+        student.llegaPuntualmente,
+        student.puntualObs
+      ),
+      attendanceRow(
+        'Cuando el estudiante falta o llega tarde justifica su tardanza o inasistencias.',
+        student.justificaFaltas,
+        student.justificaObs
+      ),
+    ],
+  });
 
-      <div class="sec-hdr">IV.&nbsp;&nbsp;ESTUDIANTE Y APRENDIZAJE</div>
-      <div style="font-size:8.4pt;margin:0 0 3px;">
-        Avance del estudiante en sus aprendizajes (Comprensión lectora: <b>${escapeHtml(student.comprensionLectora)}</b>)
-      </div>
-      <table class="ficha-tbl">
-        <tr>
-          <th style="width:29%;text-align:center;">Áreas</th>
-          <th style="width:71%;text-align:center;">Calificación y descripción de los logros obtenidos</th>
-        </tr>
-        ${areasRows}
-      </table>
+  // Section VI — Conducta
+  const s6L = 2320;
+  const s6R = CONTENT_WIDTH - s6L;
+  const sectionVITable = new Table({
+    width: { size: CONTENT_WIDTH, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [s6L, s6R],
+    borders: TABLE_BORDERS,
+    rows: [
+      new TableRow({
+        tableHeader: true,
+        children: [
+          new TableCell({
+            width: { size: s6L, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_TINY,
+            verticalAlign: VerticalAlign.CENTER,
+            children: [
+              para([run('Nota obtenida', { bold: true, size: 15.5 })], {
+                align: AlignmentType.CENTER,
+              }),
+            ],
+          }),
+          new TableCell({
+            width: { size: s6R, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: CELL_MARGIN_TINY,
+            verticalAlign: VerticalAlign.CENTER,
+            children: [
+              para([run('Descripción', { bold: true, size: 15.5 })], {
+                align: AlignmentType.CENTER,
+              }),
+            ],
+          }),
+        ],
+      }),
+      new TableRow({
+        children: [
+          new TableCell({
+            width: { size: s6L, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: { top: 75, bottom: 75, left: 75, right: 75 },
+            verticalAlign: VerticalAlign.CENTER,
+            children: [
+              para(
+                [
+                  run(
+                    `${student.conductaNota}${student.conductaPuntaje ? ` (${student.conductaPuntaje}/20)` : ''}`,
+                    { bold: true, size: 17 }
+                  ),
+                ],
+                { align: AlignmentType.CENTER }
+              ),
+            ],
+          }),
+          new TableCell({
+            width: { size: s6R, type: WidthType.DXA },
+            borders: ALL_SOLID_BORDERS,
+            margins: { top: 75, bottom: 75, left: 90, right: 90 },
+            verticalAlign: VerticalAlign.CENTER,
+            children: [para([run(student.conductaDescripcion || ' ', { size: 15.5 })], { line: 205 })],
+          }),
+        ],
+      }),
+    ],
+  });
 
-      <div class="sec-hdr">V.&nbsp;&nbsp;&nbsp;REPORTE DE ASISTENCIA Y PUNTUALIDAD</div>
-      <table class="ficha-tbl">
-        <tr>
-          <th rowspan="2" style="width:29%;text-align:center;">ÍTEMS</th>
-          <th colspan="3" style="text-align:center;">Alternativas</th>
-          <th rowspan="2" style="width:27.5%;text-align:center;">Describa brevemente</th>
-        </tr>
-        <tr>
-          <th style="width:14.5%;text-align:center;">Siempre</th>
-          <th style="width:14.5%;text-align:center;">Ocasionalmente</th>
-          <th style="width:14.5%;text-align:center;">Casi Nunca</th>
-        </tr>
-        <tr>
-          <td>El estudiante asiste a la escuela regularmente.</td>
-          ${freqCellHtml(student.asisteRegularmente === 'Siempre')}
-          ${freqCellHtml(student.asisteRegularmente === 'Ocasionalmente')}
-          ${freqCellHtml(student.asisteRegularmente === 'Casi Nunca')}
-          <td style="font-size:8pt;">${escapeHtml(student.asisteObs)}</td>
-        </tr>
-        <tr>
-          <td>El estudiante llega a la escuela puntualmente.</td>
-          ${freqCellHtml(student.llegaPuntualmente === 'Siempre')}
-          ${freqCellHtml(student.llegaPuntualmente === 'Ocasionalmente')}
-          ${freqCellHtml(student.llegaPuntualmente === 'Casi Nunca')}
-          <td style="font-size:8pt;">${escapeHtml(student.puntualObs)}</td>
-        </tr>
-        <tr>
-          <td>Cuando el estudiante falta o llega tarde justifica su tardanza o inasistencias.</td>
-          ${freqCellHtml(student.justificaFaltas === 'Siempre')}
-          ${freqCellHtml(student.justificaFaltas === 'Ocasionalmente')}
-          ${freqCellHtml(student.justificaFaltas === 'Casi Nunca')}
-          <td style="font-size:8pt;">${escapeHtml(student.justificaObs)}</td>
-        </tr>
-      </table>
+  // Signature + footer table on Page 2
+  const sigW = 5200;
+  const footW = CONTENT_WIDTH - sigW;
+  const signatureTable = new Table({
+    width: { size: CONTENT_WIDTH, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [sigW, footW],
+    borders: TABLE_NO_BORDERS,
+    rows: [
+      new TableRow({
+        children: [
+          new TableCell({
+            width: { size: sigW, type: WidthType.DXA },
+            borders: ALL_NO_BORDERS,
+            margins: { top: 320, bottom: 0, left: 0, right: 0 },
+            children: [
+              para([run('__________________________________________', { size: 15.5 })], {
+                align: AlignmentType.CENTER,
+                line: 195,
+              }),
+              para([run(`Prof. ${tutor}`, { bold: true, size: 16 })], {
+                align: AlignmentType.CENTER,
+                spaceBefore: 20,
+                line: 195,
+              }),
+              para([run(`${config.grado} “${config.seccion}” · ${sedeLabel}`, { size: 14.5, color: '334155' })], {
+                align: AlignmentType.CENTER,
+                line: 190,
+              }),
+            ],
+          }),
+          new TableCell({
+            width: { size: footW, type: WidthType.DXA },
+            borders: ALL_NO_BORDERS,
+            verticalAlign: VerticalAlign.BOTTOM,
+            margins: { top: 320, bottom: 0, left: 0, right: 0 },
+            children: [
+              para([run('Página 2 de 2 · I.E.E. “San Ramón”', { size: 14.5, color: '475569' })], {
+                align: AlignmentType.RIGHT,
+                line: 190,
+              }),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
 
-      <div class="sec-hdr">VI.&nbsp;&nbsp;NOTA DE CONDUCTA</div>
-      <table class="ficha-tbl">
-        <tr>
-          <th style="width:22%;text-align:center;">Nota obtenida</th>
-          <th style="width:78%;text-align:center;">Descripción</th>
-        </tr>
-        <tr>
-          <td style="text-align:center;font-weight:bold;padding:6px;">
-            ${escapeHtml(student.conductaNota)}${student.conductaPuntaje ? ` (${escapeHtml(student.conductaPuntaje)}/20)` : ''}
-          </td>
-          <td style="padding:6px;">${escapeHtml(student.conductaDescripcion)}</td>
-        </tr>
-      </table>
+  const children: (Paragraph | Table)[] = [
+    // ===== PÁGINA 1 DE 2 =====
+    buildMineduHeader(),
+    buildTitleBanner(config, crestBytes),
+    para(
+      [
+        run(
+          'La presente ficha consigna información sobre tu estudiante respecto de su trayectoria en el año anterior.',
+          { size: 16 }
+        ),
+      ],
+      { spaceBefore: 35, spaceAfter: 65, line: 210 }
+    ),
 
-      <div class="sec-hdr">VII.&nbsp;BARRERAS Y APOYOS EDUCATIVOS</div>
-      <div class="lbl-box">Barrera educativa que enfrenta el estudiante (describir)</div>
-      <div class="txt-box">${formatLinesHtml(student.barreraEducativa)}</div>
+    sectionHeader('I.    DATOS GENERALES', 70),
+    sectionITable,
 
-      <div class="lbl-box">Apoyo educativo que requiere el estudiante (describir)</div>
-      <div class="txt-box">${formatLinesHtml(student.apoyoRequerido)}</div>
+    sectionHeader('II.   ESTUDIANTE Y FAMILIA', 145),
+    sectionIITable,
 
-      <div class="sec-hdr">VIII. RECOMENDACIONES PARA EL NUEVO GRADO</div>
-      <div class="txt-box">${formatLinesHtml(student.recomendaciones)}</div>
+    sectionHeader('III.  ESTUDIANTE', 145),
+    boxLabel('Fortalezas, cualidades o intereses destacados durante el año escolar', 35),
+    borderedBox(student.fortalezas, 780),
 
-      <table style="width:100%;border:none;margin-top:24px;">
-        <tr>
-          <td style="border:none;width:45%;text-align:center;font-size:8.2pt;">
-            __________________________________________<br/>
-            <b>Prof. ${escapeHtml(tutor)}</b><br/>
-            ${escapeHtml(config.grado)} &ldquo;${escapeHtml(config.seccion)}&rdquo; &middot; ${escapeHtml(sedeLabel)}
-          </td>
-          <td style="border:none;width:55%;text-align:right;vertical-align:bottom;font-size:7.8pt;color:#475569;">
-            Página 2 de 2 &middot; I.E.E. &ldquo;San Ramón&rdquo;
-          </td>
-        </tr>
-      </table>
-    </div>
-  `;
+    boxLabel(
+      'Debilidades, limitaciones, o necesidades (emocionales, físicas u otras) identificadas en el estudiante',
+      95
+    ),
+    borderedBox(student.debilidades, 780),
+
+    boxLabel(
+      'Descripción de la relación del estudiante con sus compañeros en el aula, los recreos, y otras actividades.',
+      95
+    ),
+    borderedBox(student.relacionCompaneros, 720),
+
+    para([run('Página 1 de 2 · Anexo N.° 3 — I.E.E. “San Ramón”', { size: 14.5, color: '475569' })], {
+      align: AlignmentType.RIGHT,
+      spaceBefore: 160,
+      line: 190,
+    }),
+
+    // Salto de página exacto a la Página 2
+    para([new PageBreak()], { spaceBefore: 0, spaceAfter: 0, line: 20 }),
+
+    // ===== PÁGINA 2 DE 2 =====
+    buildMineduHeader(),
+
+    sectionHeader('IV.   ESTUDIANTE Y APRENDIZAJE', 110),
+    para(
+      [
+        run('Avance del estudiante en sus aprendizajes (Comprensión lectora: ', { size: 15.5 }),
+        run(student.comprensionLectora, { bold: true, size: 15.5 }),
+        run(')', { size: 15.5 }),
+      ],
+      { spaceAfter: 45, line: 200 }
+    ),
+    sectionIVTable,
+
+    sectionHeader('V.    REPORTE DE ASISTENCIA Y PUNTUALIDAD', 120),
+    sectionVTable,
+
+    sectionHeader('VI.   NOTA DE CONDUCTA', 120),
+    sectionVITable,
+
+    sectionHeader('VII.  BARRERAS Y APOYOS EDUCATIVOS', 120),
+    boxLabel('Barrera educativa que enfrenta el estudiante (describir)', 30),
+    borderedBox(student.barreraEducativa, 560),
+    boxLabel('Apoyo educativo que requiere el estudiante (describir)', 75),
+    borderedBox(student.apoyoRequerido, 560),
+
+    sectionHeader('VIII. RECOMENDACIONES PARA EL NUEVO GRADO', 120),
+    borderedBox(student.recomendaciones, 640),
+
+    signatureTable,
+  ];
+
+  if (includeTrailingPageBreak) {
+    children.push(para([new PageBreak()], { spaceBefore: 0, spaceAfter: 0, line: 20 }));
+  }
+
+  return children;
 }
 
-export function downloadWordDocument(
+export async function downloadWordDocument(
   config: ClassroomConfig,
   students: StudentRecord[],
   filenameSuffix?: string
-): void {
+): Promise<void> {
   if (!students.length) return;
-  const pages = students.map((s) => buildSingleFichaHtml(config, s)).join('\n');
-  const html = `
-    <html xmlns:o="urn:schemas-microsoft-com:office:office"
-          xmlns:w="urn:schemas-microsoft-com:office:word"
-          xmlns="http://www.w3.org/TR/REC-html40">
-      <head>
-        <meta charset="utf-8" />
-        <title>Anexo N.° 3 - I.E.E. San Ramón</title>
-        <!--[if gte mso 9]><xml>
-          <w:WordDocument>
-            <w:View>Print</w:View>
-            <w:Zoom>100</w:Zoom>
-            <w:DoNotOptimizeForBrowser/>
-          </w:WordDocument>
-        </xml><![endif]-->
-        <style>
-          @page { size: A4 portrait; margin: 1cm 1.2cm; }
-          body { font-family: Arial, Calibri, sans-serif; font-size: 8.5pt; color: #000000; line-height: 1.25; }
-          .ficha-page { page-break-after: always; }
-          .ficha-page:last-child { page-break-after: auto; }
-          .minedu-hdr { width: 100%; border-collapse: collapse; border: 1px solid #000000; margin-bottom: 8px; }
-          .minedu-hdr td { border: 1px solid #000000; vertical-align: middle; }
-          .sec-hdr { font-weight: bold; font-size: 9.2pt; margin: 10px 0 4px; color: #000000; }
-          .lbl-box { font-size: 8.4pt; margin: 6px 0 2px; color: #000000; }
-          .txt-box { border: 1px solid #000000; padding: 5px 7px; min-height: 36px; font-size: 8.4pt; margin-bottom: 4px; }
-          .ficha-tbl { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
-          .ficha-tbl th, .ficha-tbl td { border: 1px solid #000000; padding: 4px 5px; font-size: 8.2pt; vertical-align: top; }
-          .ficha-tbl th { font-weight: bold; }
-        </style>
-      </head>
-      <body>${pages}</body>
-    </html>
-  `;
+
+  const crestBytes = await loadCrestBytes();
+
+  const allChildren: (Paragraph | Table)[] = [];
+  students.forEach((student, idx) => {
+    const isLast = idx === students.length - 1;
+    allChildren.push(...buildStudentChildren(config, student, crestBytes, !isLast));
+  });
+
+  const doc = new Document({
+    creator: 'I.E. Emblemática San Ramón - Cajamarca',
+    title: 'Anexo N.° 3 - Ficha de Trayectoria Educativa del Estudiante',
+    description: 'Generado según formato oficial MINEDU (Norma Técnica Año Escolar 2027).',
+    sections: [
+      {
+        properties: {
+          page: {
+            size: {
+              width: PAGE_WIDTH,
+              height: PAGE_HEIGHT,
+            },
+            margin: {
+              top: MARGIN_TOP,
+              bottom: MARGIN_BOTTOM,
+              left: MARGIN_X,
+              right: MARGIN_X,
+              header: 200,
+              footer: 200,
+            },
+          },
+        },
+        children: allChildren,
+      },
+    ],
+  });
+
+  const blob = await Packer.toBlob(doc);
 
   const cleanPart = (s: string) =>
     s
@@ -330,8 +1111,8 @@ export function downloadWordDocument(
       .replace(/[^a-zA-Z0-9]+/g, '_')
       .replace(/^_+|_+$/g, '');
 
-  const filename = `Anexo_3_${cleanPart(config.sede)}_${cleanPart(config.grado)}_Sec_${cleanPart(config.seccion)}${filenameSuffix ? '_' + cleanPart(filenameSuffix) : ''}.doc`;
-  const blob = new Blob(['\ufeff', html], { type: 'application/msword;charset=utf-8' });
+  const filename = `Anexo_3_${cleanPart(config.sede)}_${cleanPart(config.grado)}_Sec_${cleanPart(config.seccion)}${filenameSuffix ? '_' + cleanPart(filenameSuffix) : ''}.docx`;
+
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ArrowLeft,
   ChevronLeft,
@@ -32,10 +32,25 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
   onBack,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [exporting, setExporting] = useState<'single' | 'all' | null>(null);
   const { config, students } = classroom;
 
   const safeIndex = Math.min(Math.max(0, selectedStudentIndex), Math.max(0, students.length - 1));
   const currentStudent = students[safeIndex];
+
+  const handleDownloadWord = async (mode: 'single' | 'all') => {
+    if (exporting) return;
+    setExporting(mode);
+    try {
+      if (mode === 'single' && currentStudent) {
+        await downloadWordDocument(config, [currentStudent], currentStudent.name.slice(0, 24));
+      } else if (mode === 'all') {
+        await downloadWordDocument(config, students);
+      }
+    } finally {
+      setExporting(null);
+    }
+  };
 
   const handleExportBackupJson = () => {
     const blob = new Blob([JSON.stringify(classroom, null, 2)], {
@@ -141,13 +156,12 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
             <div className="flex gap-2.5">
               <button
                 type="button"
-                onClick={() =>
-                  downloadWordDocument(config, [currentStudent], currentStudent.name.slice(0, 24))
-                }
-                className="flex-1 inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-white border border-[#0284C7] text-[#0369A1] hover:bg-blue-50 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                disabled={exporting !== null}
+                onClick={() => void handleDownloadWord('single')}
+                className="flex-1 inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-white border border-[#0284C7] text-[#0369A1] hover:bg-blue-50 disabled:opacity-60 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <FileDown className="w-4 h-4" />
-                Word (.doc)
+                {exporting === 'single' ? 'Generando...' : 'Word (.docx)'}
               </button>
               <button
                 type="button"
@@ -173,11 +187,12 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
             <div className="flex gap-2.5">
               <button
                 type="button"
-                onClick={() => downloadWordDocument(config, students)}
-                className="flex-1 inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#0369A1] hover:bg-[#075985] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                disabled={exporting !== null}
+                onClick={() => void handleDownloadWord('all')}
+                className="flex-1 inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#0369A1] hover:bg-[#075985] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <FileDown className="w-4 h-4" />
-                Word (.doc)
+                {exporting === 'all' ? 'Generando...' : 'Word (.docx)'}
               </button>
               <button
                 type="button"
