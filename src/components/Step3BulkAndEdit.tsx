@@ -773,7 +773,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="bulk-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/55"
         >
           <div className="w-full max-w-lg bg-white rounded-xl border border-slate-200 shadow-xl overflow-hidden">
             <div className="flex items-start justify-between gap-4 p-5 border-b border-slate-200">

@@ -21,6 +21,7 @@ import { Step3BulkAndEdit } from './components/Step3BulkAndEdit';
 import { Step4Export } from './components/Step4Export';
 import { FichaPreview } from './components/FichaPreview';
 import { CloudSyncDrawer } from './components/CloudSyncDrawer';
+import { ThreeBackground } from './components/ThreeBackground';
 
 const LOCAL_CACHE_KEY = 'sanramon_anexo3_current_v1';
 
@@ -356,7 +357,8 @@ export default function App() {
 
   return (
     <>
-      <div id="app-shell" className="min-h-screen flex flex-col">
+      <ThreeBackground />
+      <div id="app-shell" className="relative z-10 min-h-screen flex flex-col">
         {/* Top Bar Contract: San Ramón Celeste header with official crest */}
         <header className="sticky top-0 z-30 bg-[#0369A1] text-white border-b border-[#0284C7] shadow-sm">
           <div className="max-w-[1200px] mx-auto px-4 md:px-6 h-16 flex items-center justify-between gap-4 lg:gap-8">

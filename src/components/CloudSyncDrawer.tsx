@@ -108,7 +108,7 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Aulas guardadas y sincronización"
-      className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex justify-end bg-slate-900/45"
       onClick={onClose}
     >
       <aside

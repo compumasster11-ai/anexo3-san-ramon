@@ -21,6 +21,7 @@
     background-attachment: fixed;
     color: #0F172A;
     min-height: 100vh;
+    overflow-x: hidden;
   }
 
   h1, h2, h3, .font-display {
