@@ -150,6 +150,24 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
+function buildSummaryFromRecord(record: StoredAulaRecord): StoredSummary {
+  const cfg = (record.config || {}) as Record<string, unknown>;
+  return {
+    id: record.id,
+    sede: getSafeString(cfg.sede, 80) || 'Sede La Recoleta',
+    nivel: 'Secundaria',
+    grado: getSafeString(cfg.grado, 60) || '1.° de Secundaria',
+    seccion: getSafeString(cfg.seccion, 20) || 'A',
+    anio: getSafeString(cfg.anio, 12) || '2026',
+    tutor: getSafeString(cfg.tutor, 120),
+    studentCount: Array.isArray(record.students) ? record.students.length : 0,
+    updatedAt: record.updatedAt || new Date().toISOString(),
+    revision: record.revision || 1,
+    lastEditedBy: record.lastEditedBy || getSafeString(cfg.tutor, 120),
+    hasEditPin: Boolean(record.editPinHash && record.editPinSalt),
+  };
+}
+
 async function readIndex(): Promise<StoredSummary[]> {
   const raw = await redisCommand<string | null>(['GET', INDEX_KEY]);
   if (!raw) return [];
@@ -161,6 +179,47 @@ async function readIndex(): Promise<StoredSummary[]> {
   }
 }
 
+async function rebuildIndexFromRedis(): Promise<StoredSummary[]> {
+  const keys = new Set<string>();
+  let cursor = '0';
+  let iterations = 0;
+  do {
+    const res = await redisCommand<[string, string[]]>([
+      'SCAN',
+      cursor,
+      'MATCH',
+      `${AULA_PREFIX}*`,
+      'COUNT',
+      100,
+    ]);
+    if (!Array.isArray(res) || res.length < 2) break;
+    cursor = String(res[0] || '0');
+    const batch = Array.isArray(res[1]) ? res[1] : [];
+    for (const k of batch) keys.add(k);
+    iterations += 1;
+  } while (cursor !== '0' && iterations < 10);
+
+  if (!keys.size) return [];
+  const rebuilt: StoredSummary[] = [];
+  for (const key of keys) {
+    try {
+      const raw = await redisCommand<string | null>(['GET', key]);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as StoredAulaRecord;
+      if (parsed && parsed.id) {
+        rebuilt.push(buildSummaryFromRecord(parsed));
+      }
+    } catch {
+      // Skip malformed entry
+    }
+  }
+  rebuilt.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  if (rebuilt.length) {
+    await writeIndex(rebuilt.slice(0, 120));
+  }
+  return rebuilt;
+}
+
 async function writeIndex(list: StoredSummary[]): Promise<void> {
   await redisCommand(['SET', INDEX_KEY, JSON.stringify(list)]);
 }
@@ -169,6 +228,12 @@ async function startServer(): Promise<void> {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '5mb' }));
+  app.use('/api/aulas', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    next();
+  });
 
   // Lightweight health endpoint (useful for monitoring)
   app.get('/api/health', async (_req: Request, res: Response) => {
@@ -283,7 +348,10 @@ async function startServer(): Promise<void> {
       return;
     }
     try {
-      const aulas = await readIndex();
+      let aulas = await readIndex();
+      if (aulas.length === 0) {
+        aulas = await rebuildIndexFromRedis();
+      }
       aulas.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
       res.json({ ok: true, aulas });
     } catch (err) {
@@ -306,7 +374,10 @@ async function startServer(): Promise<void> {
     }
     const localFilter = getSafeString(req.query.local, 40) || 'Todas';
     try {
-      const index = await readIndex();
+      let index = await readIndex();
+      if (index.length === 0) {
+        index = await rebuildIndexFromRedis();
+      }
       const targets = index.filter((item) => matchesLocalFilter(item.sede, localFilter));
       const classrooms = [];
       for (const item of targets) {

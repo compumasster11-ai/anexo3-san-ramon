@@ -39,7 +39,8 @@ interface CloudSyncDrawerProps {
   loadingList: boolean;
   onRefreshStatus: () => Promise<void>;
   onRefreshAulas: () => Promise<void>;
-  onSaveNow: (opts?: { newEditPin?: string; clearEditPin?: boolean; forceOverwrite?: boolean }) => Promise<void>;
+  onSaveNow: (opts?: { newEditPin?: string; clearEditPin?: boolean; forceOverwrite?: boolean }) => Promise<boolean>;
+  syncError?: string | null;
   onLoadAula: (id: string) => Promise<void>;
   onDeleteAula: (id: string) => Promise<void>;
   onCreateNewAula: () => void;
@@ -59,6 +60,7 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
   onRefreshStatus,
   onRefreshAulas,
   onSaveNow,
+  syncError,
   onLoadAula,
   onDeleteAula,
   onCreateNewAula,
@@ -119,17 +121,21 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
       return;
     }
     setDrawerNotice(null);
-    await onSaveNow({ newEditPin: clean });
-    onChangeEditPin(clean);
-    setNewPinDraft('');
-    setDrawerNotice('Clave de edición guardada para esta aula.');
+    const ok = await onSaveNow({ newEditPin: clean });
+    if (ok) {
+      onChangeEditPin(clean);
+      setNewPinDraft('');
+      setDrawerNotice('Clave de edición guardada y aplicada para esta aula.');
+    }
   };
 
   const handleClearPin = async () => {
     setDrawerNotice(null);
-    await onSaveNow({ clearEditPin: true });
-    onChangeEditPin('');
-    setDrawerNotice('Se quitó la clave de edición de esta aula.');
+    const ok = await onSaveNow({ clearEditPin: true });
+    if (ok) {
+      onChangeEditPin('');
+      setDrawerNotice('Se quitó la clave de edición de esta aula.');
+    }
   };
 
   const handleQuickBackup = async (filter: LocalBackupFilter, format: 'json' | 'xlsx') => {
@@ -362,6 +368,12 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
                   </button>
                 </div>
               </div>
+
+              {syncError && (
+                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+                  {syncError}
+                </div>
+              )}
 
               {drawerNotice && (
                 <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-[#0C4A6E]">

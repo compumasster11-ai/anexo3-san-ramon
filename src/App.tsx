@@ -112,11 +112,11 @@ export default function App() {
     }
   }, []);
 
-  // Fetch saved classrooms list from Upstash Redis
+  // Fetch saved classrooms list from Upstash Redis (always fresh, no cache)
   const refreshAulas = useCallback(async () => {
     setLoadingList(true);
     try {
-      const res = await fetch('/api/aulas');
+      const res = await fetch('/api/aulas', { cache: 'no-store' });
       if (!res.ok) {
         if (res.status === 503) setSavedAulas([]);
         return;
@@ -142,6 +142,12 @@ export default function App() {
     }
   }, [status?.redisConnected, refreshAulas]);
 
+  useEffect(() => {
+    if (drawerOpen && status?.redisConnected) {
+      void refreshAulas();
+    }
+  }, [drawerOpen, status?.redisConnected, refreshAulas]);
+
   // Persist current classroom to localStorage immediately as offline safeguard
   useEffect(() => {
     try {
@@ -156,13 +162,13 @@ export default function App() {
     async (
       dataToSave?: ClassroomData,
       opts?: { newEditPin?: string; clearEditPin?: boolean; forceOverwrite?: boolean }
-    ) => {
+    ): Promise<boolean> => {
       const payload = dataToSave ?? classroomRef.current;
       if (!status?.redisConnected) {
         setSyncState('saved-local');
         setSyncError(null);
         setIsDirty(false);
-        return;
+        return false;
       }
       setSyncState('saving');
       setSyncError(null);
@@ -189,13 +195,13 @@ export default function App() {
           setConflictInfo(result.conflict as SaveConflictInfo);
           setSyncState('error');
           setSyncError(result.error || 'Conflicto de edición detectado.');
-          return;
+          return false;
         }
         if (res.status === 403 && result.code === 'EDIT_PIN_REQUIRED') {
           setSyncState('error');
           setSyncError(result.error || 'Se requiere clave de edición.');
           setDrawerOpen(true);
-          return;
+          return false;
         }
         if (!res.ok || !result.ok) {
           throw new Error(result.error || 'No se pudo guardar en Upstash Redis.');
@@ -212,12 +218,21 @@ export default function App() {
               }
             : prev
         );
+        if (result.summary) {
+          const savedSummary = result.summary as ClassroomSummary;
+          setSavedAulas((prev) => [
+            savedSummary,
+            ...prev.filter((item) => item.id !== savedSummary.id),
+          ]);
+        }
         setSyncState('saved-cloud');
         setIsDirty(false);
         void refreshAulas();
+        return true;
       } catch (err) {
         setSyncState('error');
         setSyncError(err instanceof Error ? err.message : 'Error de sincronización');
+        return false;
       }
     },
     [status?.redisConnected, refreshAulas]
@@ -247,7 +262,7 @@ export default function App() {
   // Load classroom by ID from Upstash Redis
   const handleLoadAula = async (id: string) => {
     try {
-      const res = await fetch(`/api/aulas/${encodeURIComponent(id)}`);
+      const res = await fetch(`/api/aulas/${encodeURIComponent(id)}`, { cache: 'no-store' });
       const data = await res.json();
       if (!res.ok || !data.ok || !data.aula) return;
       const normalized = normalizeClassroom(data.aula as ClassroomData);
@@ -313,7 +328,8 @@ export default function App() {
       if (status?.redisConnected) {
         try {
           const res = await fetch(
-            `/api/aulas/export/local?local=${encodeURIComponent(local)}`
+            `/api/aulas/export/local?local=${encodeURIComponent(local)}`,
+            { cache: 'no-store' }
           );
           if (res.ok) {
             const data = (await res.json()) as { ok: boolean; classrooms?: ClassroomData[] };
@@ -811,6 +827,7 @@ export default function App() {
         onRefreshStatus={refreshStatus}
         onRefreshAulas={refreshAulas}
         onSaveNow={(opts) => saveToCloud(undefined, opts)}
+        syncError={syncError}
         onLoadAula={handleLoadAula}
         onDeleteAula={handleDeleteAula}
         onCreateNewAula={handleCreateNewAula}
