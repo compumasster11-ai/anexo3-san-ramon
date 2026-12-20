@@ -34,6 +34,7 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
   const [manualName, setManualName] = useState('');
   const [manualAge, setManualAge] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   const showNotice = (msg: string) => {
     setNotice(msg);
@@ -88,7 +89,17 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
     );
     onSetStudents(fresh);
     setPasteText('');
+    setConfirmClearAll(false);
     showNotice(`Lista reemplazada con ${fresh.length} estudiantes.`);
+  };
+
+  const handleClearAll = () => {
+    const count = students.length;
+    if (count === 0) return;
+    onSetStudents([]);
+    setSearch('');
+    setConfirmClearAll(false);
+    showNotice(`Se borraron ${count} estudiantes. Ya puedes cargar una nueva lista.`);
   };
 
   const handleLoadSample = () => {
@@ -190,15 +201,48 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
           </div>
 
           {students.length > 0 && (
-            <div className="relative w-full sm:w-64">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar estudiante..."
-                className="w-full h-9 pl-9 pr-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-[#0284C7]"
-              />
+            <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto justify-end">
+              <div className="relative flex-1 sm:flex-none sm:w-60">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Buscar estudiante..."
+                  className="w-full h-9 pl-9 pr-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-[#0284C7]"
+                />
+              </div>
+
+              {confirmClearAll ? (
+                <div className="inline-flex items-center gap-1.5 bg-red-50 border border-red-200 rounded-lg px-2.5 h-9 shrink-0">
+                  <span className="text-xs font-medium text-red-800 whitespace-nowrap">
+                    ¿Vaciar lista?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleClearAll}
+                    className="px-2 py-1 rounded bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Sí, borrar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearAll(false)}
+                    className="px-2 py-1 rounded bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearAll(true)}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-white border border-red-200 hover:bg-red-50 text-red-700 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  Borrar todo
+                </button>
+              )}
             </div>
           )}
         </div>
