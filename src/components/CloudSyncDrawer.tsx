@@ -6,27 +6,44 @@ import {
   CloudOff,
   Copy,
   Database,
+  Download,
+  FileSpreadsheet,
   FolderOpen,
+  Lock,
+  LockOpen,
   Plus,
   RefreshCw,
   Trash2,
   X,
 } from 'lucide-react';
-import type { ClassroomSummary, ServerStatus } from '../types';
+import type {
+  ClassroomData,
+  ClassroomSummary,
+  LocalBackupFilter,
+  ServerStatus,
+} from '../types';
+import { getSedeAndTurno } from '../lib/templates';
+import {
+  downloadConsolidatedXlsx,
+  downloadLocalBackupJson,
+} from '../lib/exportSpreadsheet';
 
 interface CloudSyncDrawerProps {
   open: boolean;
   onClose: () => void;
   status: ServerStatus | null;
   savedAulas: ClassroomSummary[];
-  currentAulaId: string;
+  currentAula: ClassroomData;
+  currentEditPin: string;
+  onChangeEditPin: (pin: string) => void;
   loadingList: boolean;
   onRefreshStatus: () => Promise<void>;
   onRefreshAulas: () => Promise<void>;
-  onSaveNow: () => Promise<void>;
+  onSaveNow: (opts?: { newEditPin?: string; clearEditPin?: boolean; forceOverwrite?: boolean }) => Promise<void>;
   onLoadAula: (id: string) => Promise<void>;
   onDeleteAula: (id: string) => Promise<void>;
   onCreateNewAula: () => void;
+  onFetchLocalClassrooms: (local: LocalBackupFilter) => Promise<ClassroomData[]>;
   isSaving: boolean;
 }
 
@@ -35,7 +52,9 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
   onClose,
   status,
   savedAulas,
-  currentAulaId,
+  currentAula,
+  currentEditPin,
+  onChangeEditPin,
   loadingList,
   onRefreshStatus,
   onRefreshAulas,
@@ -43,12 +62,16 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
   onLoadAula,
   onDeleteAula,
   onCreateNewAula,
+  onFetchLocalClassrooms,
   isSaving,
 }) => {
   const [tab, setTab] = useState<'aulas' | 'infra'>('aulas');
   const [pingResult, setPingResult] = useState<string | null>(null);
   const [pinging, setPinging] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [newPinDraft, setNewPinDraft] = useState('');
+  const [drawerNotice, setDrawerNotice] = useState<string | null>(null);
+  const [backingUp, setBackingUp] = useState(false);
 
   if (!open) return null;
 
@@ -86,6 +109,47 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
       window.setTimeout(() => setCopiedUrl(false), 2000);
     } catch {
       // Clipboard unavailable
+    }
+  };
+
+  const handleApplyPin = async () => {
+    const clean = newPinDraft.trim();
+    if (clean.length < 4 || clean.length > 20) {
+      setDrawerNotice('La clave debe tener entre 4 y 20 caracteres.');
+      return;
+    }
+    setDrawerNotice(null);
+    await onSaveNow({ newEditPin: clean });
+    onChangeEditPin(clean);
+    setNewPinDraft('');
+    setDrawerNotice('Clave de edición guardada para esta aula.');
+  };
+
+  const handleClearPin = async () => {
+    setDrawerNotice(null);
+    await onSaveNow({ clearEditPin: true });
+    onChangeEditPin('');
+    setDrawerNotice('Se quitó la clave de edición de esta aula.');
+  };
+
+  const handleQuickBackup = async (filter: LocalBackupFilter, format: 'json' | 'xlsx') => {
+    setBackingUp(true);
+    setDrawerNotice(null);
+    try {
+      const list = await onFetchLocalClassrooms(filter);
+      if (!list.length) {
+        setDrawerNotice(`No hay aulas guardadas en ${filter}.`);
+        return;
+      }
+      if (format === 'json') {
+        const count = downloadLocalBackupJson(list, filter);
+        setDrawerNotice(`Respaldo JSON de ${filter} descargado (${count} aula${count === 1 ? '' : 's'}).`);
+      } else {
+        await downloadConsolidatedXlsx(list, filter);
+        setDrawerNotice(`Excel (.xlsx) consolidado descargado (${list.length} aula${list.length === 1 ? '' : 's'}).`);
+      }
+    } finally {
+      setBackingUp(false);
     }
   };
 
@@ -178,7 +242,7 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={onSaveNow}
+                  onClick={() => void onSaveNow()}
                   disabled={isSaving}
                   className="flex-1 inline-flex items-center justify-center gap-2 h-9 px-3 rounded-lg bg-[#0369A1] hover:bg-[#075985] disabled:bg-slate-400 text-white text-sm font-medium cursor-pointer whitespace-nowrap"
                 >
@@ -197,6 +261,113 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
                   Nueva
                 </button>
               </div>
+
+              {/* Traceability / optional classroom edit PIN */}
+              {status?.redisConnected && (
+                <div className="rounded-lg border border-sky-200 bg-sky-50/60 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0C4A6E]">
+                      {currentAula.hasEditPin ? (
+                        <Lock className="w-3.5 h-3.5 text-amber-700" />
+                      ) : (
+                        <LockOpen className="w-3.5 h-3.5 text-[#0369A1]" />
+                      )}
+                      Control de edición del aula
+                    </span>
+                    <span className="text-[11px] text-slate-600 tabular-nums">
+                      Rev. #{currentAula.revision || 1}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 leading-snug">
+                    {currentAula.hasEditPin
+                      ? 'Esta aula requiere clave para guardar o eliminar cambios en el enlace compartido.'
+                      : 'Opcional: asigna una clave de tutor para evitar sobrescrituras accidentales por otros usuarios.'}
+                  </p>
+                  {currentAula.hasEditPin && (
+                    <div className="space-y-1">
+                      <label className="block text-[11px] font-medium text-slate-700">
+                        Clave actual (para editar o eliminar)
+                      </label>
+                      <input
+                        type="password"
+                        value={currentEditPin}
+                        onChange={(e) => onChangeEditPin(e.target.value)}
+                        placeholder="Ingresa la clave del aula"
+                        className="w-full h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md"
+                      />
+                    </div>
+                  )}
+                  <div className="flex gap-1.5">
+                    <input
+                      type="password"
+                      value={newPinDraft}
+                      onChange={(e) => setNewPinDraft(e.target.value)}
+                      placeholder={currentAula.hasEditPin ? 'Nueva clave (4–20)' : 'Crear clave (4–20)'}
+                      className="flex-1 h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md"
+                    />
+                    <button
+                      type="button"
+                      disabled={isSaving || !newPinDraft.trim()}
+                      onClick={() => void handleApplyPin()}
+                      className="h-8 px-2.5 rounded-md bg-[#0369A1] hover:bg-[#075985] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      {currentAula.hasEditPin ? 'Cambiar' : 'Proteger'}
+                    </button>
+                    {currentAula.hasEditPin && (
+                      <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={() => void handleClearPin()}
+                        className="h-8 px-2.5 rounded-md bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-medium cursor-pointer whitespace-nowrap"
+                      >
+                        Quitar
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Quick coordinator backups per local */}
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
+                <div className="text-[11px] font-bold text-slate-700">
+                  Respaldo rápido por local
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    disabled={backingUp}
+                    onClick={() => void handleQuickBackup('Chontapaccha', 'json')}
+                    className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-white border border-slate-300 hover:bg-sky-50 text-[11px] font-medium text-[#0C4A6E] cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" />
+                    JSON Chontapaccha
+                  </button>
+                  <button
+                    type="button"
+                    disabled={backingUp}
+                    onClick={() => void handleQuickBackup('La Recoleta', 'json')}
+                    className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-white border border-slate-300 hover:bg-sky-50 text-[11px] font-medium text-[#0C4A6E] cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" />
+                    JSON La Recoleta
+                  </button>
+                  <button
+                    type="button"
+                    disabled={backingUp}
+                    onClick={() => void handleQuickBackup('Todas', 'xlsx')}
+                    className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-[11px] font-semibold text-white cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-3 h-3" />
+                    Excel total
+                  </button>
+                </div>
+              </div>
+
+              {drawerNotice && (
+                <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-[#0C4A6E]">
+                  {drawerNotice}
+                </div>
+              )}
 
               {!status?.redisConfigured && (
                 <div className="bg-amber-50 border border-amber-200 rounded-lg p-3.5 text-xs text-amber-900 space-y-1">
@@ -221,7 +392,7 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
                 </span>
                 <button
                   type="button"
-                  onClick={onRefreshAulas}
+                  onClick={() => void onRefreshAulas()}
                   disabled={loadingList || !status?.redisConfigured}
                   className="inline-flex items-center gap-1 text-xs font-medium text-[#0369A1] hover:text-[#0C4A6E] disabled:opacity-40 cursor-pointer"
                 >
@@ -239,7 +410,8 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
               ) : (
                 <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
                   {savedAulas.map((aula) => {
-                    const isActive = aula.id === currentAulaId;
+                    const isActive = aula.id === currentAula.id;
+                    const sedeMeta = getSedeAndTurno(aula.sede);
                     return (
                       <div
                         key={aula.id}
@@ -248,11 +420,25 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
                         }`}
                       >
                         <div className="min-w-0 flex-1">
-                          <div className="text-sm font-semibold text-slate-900 truncate">
-                            {aula.grado} &ldquo;{aula.seccion}&rdquo;
+                          <div className="text-sm font-semibold text-slate-900 truncate flex items-center gap-1.5">
+                            {aula.hasEditPin && (
+                              <Lock
+                                className="w-3.5 h-3.5 text-amber-700 shrink-0"
+                                aria-label="Protegida con clave"
+                              />
+                            )}
+                            <span className="truncate">
+                              {aula.grado} &ldquo;{aula.seccion}&rdquo;
+                            </span>
                           </div>
                           <div className="text-xs text-slate-600 mt-0.5 tabular-nums">
-                            {aula.sede} · {aula.studentCount} alumnos · {formatDate(aula.updatedAt)}
+                            {sedeMeta.displayLabel} · {aula.studentCount} alumnos
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums truncate">
+                            {aula.lastEditedBy || aula.tutor
+                              ? `Editó: ${aula.lastEditedBy || aula.tutor} · `
+                              : ''}
+                            Rev. #{aula.revision || 1} · {formatDate(aula.updatedAt)}
                           </div>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
@@ -270,7 +456,7 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onDeleteAula(aula.id)}
+                            onClick={() => void onDeleteAula(aula.id)}
                             title="Eliminar aula"
                             aria-label={`Eliminar ${aula.grado} ${aula.seccion}`}
                             className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-md cursor-pointer"
@@ -339,7 +525,7 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
                   />
                   <button
                     type="button"
-                    onClick={handleCopyUrl}
+                    onClick={() => void handleCopyUrl()}
                     className="h-9 px-3 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                   >
                     {copiedUrl ? (
@@ -367,7 +553,7 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
 
                 <button
                   type="button"
-                  onClick={handleTestPing}
+                  onClick={() => void handleTestPing()}
                   disabled={pinging}
                   className="inline-flex items-center justify-center gap-2 w-full h-9 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold cursor-pointer"
                 >

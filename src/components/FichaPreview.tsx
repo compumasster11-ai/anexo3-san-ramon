@@ -1,6 +1,11 @@
 import React from 'react';
 import type { ClassroomConfig, StudentRecord } from '../types';
-import { NOTA_LABELS, SEDE_DISPLAY_LABELS, getViveConMulti } from '../lib/templates';
+import {
+  NOTA_LABELS,
+  formatTutorSignature,
+  getSedeAndTurno,
+  getViveConMulti,
+} from '../lib/templates';
 import { mapAreasToOfficialRows } from '../lib/phraseBank';
 
 interface FichaPreviewProps {
@@ -92,22 +97,22 @@ export const FichaPreview: React.FC<FichaPreviewProps> = ({
   student,
   isPrint = false,
 }) => {
-  const tutor = config.tutor.trim() || '_______________________________';
+  const tutorSig = formatTutorSignature(config.tutor);
   const viveMulti = getViveConMulti(student);
-  const sedeLabel = SEDE_DISPLAY_LABELS[config.sede] || config.sede;
+  const sedeLabel = getSedeAndTurno(config.sede).displayLabel;
   const pageClass = isPrint
     ? 'print-ficha-page'
     : 'anexo-sheet rounded-lg p-7 md:p-10 max-w-[820px] mx-auto text-[10.8px] leading-[1.35]';
 
   const pageSeparator = isPrint ? '' : 'mt-6';
   const boxClass =
-    'w-full border border-black px-2.5 py-2 min-h-[54px] text-[10.5px] leading-snug bg-white';
+    'w-full border border-black px-2.5 py-2 min-h-[54px] text-[10.5px] leading-snug bg-white print-keep-together';
 
   if (isPrint) {
     return (
       <>
         {/* ================= PAGE 1 OF 2 ================= */}
-        <article className={pageClass}>
+        <article className={pageClass} lang="es-PE" spellCheck={false}>
         <MineduHeader />
 
         {/* Title matching official PDF + San Ramón crest */}
@@ -120,7 +125,7 @@ export const FichaPreview: React.FC<FichaPreviewProps> = ({
           />
           <div className="text-center">
             <div className="font-bold text-[13px] tracking-wide text-black">
-              ANEXO N° 3
+              ANEXO N.° 3
             </div>
             <div className="font-bold text-[13px] tracking-wide text-black">
               FICHA DE TRAYECTORIA EDUCATIVA DEL ESTUDIANTE
@@ -328,7 +333,7 @@ export const FichaPreview: React.FC<FichaPreviewProps> = ({
       </article>
 
       {/* ================= PAGE 2 OF 2 ================= */}
-      <article className={`${pageClass} ${pageSeparator}`}>
+      <article className={`${pageClass} ${pageSeparator}`} lang="es-PE" spellCheck={false}>
         <MineduHeader />
 
         {/* IV. ESTUDIANTE Y APRENDIZAJE */}
@@ -505,10 +510,10 @@ export const FichaPreview: React.FC<FichaPreviewProps> = ({
         </div>
 
         {/* Quiet signature line */}
-        <div className="mt-8 flex items-end justify-between text-[9.5px] text-slate-700">
-          <div className="text-center w-64">
+        <div className="mt-7 flex items-end justify-between text-[9.5px] text-slate-700 print-keep-together">
+          <div className="text-center w-72">
             <div className="border-b border-black mb-1" />
-            <div className="font-semibold text-black">Prof. {tutor}</div>
+            <div className="font-semibold text-black">{tutorSig.displayLine}</div>
             <div>
               {config.grado} &ldquo;{config.seccion}&rdquo; · {sedeLabel}
             </div>
@@ -525,7 +530,7 @@ export const FichaPreview: React.FC<FichaPreviewProps> = ({
   return (
     <div className="space-y-6">
       {/* ================= PAGE 1 OF 2 ================= */}
-      <article className={pageClass}>
+      <article className={pageClass} lang="es-PE" spellCheck={false}>
         <MineduHeader />
 
         {/* Title matching official PDF + San Ramón crest */}
@@ -538,7 +543,7 @@ export const FichaPreview: React.FC<FichaPreviewProps> = ({
           />
           <div className="text-center">
             <div className="font-bold text-[13px] tracking-wide text-black">
-              ANEXO N° 3
+              ANEXO N.° 3
             </div>
             <div className="font-bold text-[13px] tracking-wide text-black">
               FICHA DE TRAYECTORIA EDUCATIVA DEL ESTUDIANTE
@@ -746,7 +751,7 @@ export const FichaPreview: React.FC<FichaPreviewProps> = ({
       </article>
 
       {/* ================= PAGE 2 OF 2 ================= */}
-      <article className={`${pageClass} ${pageSeparator}`}>
+      <article className={`${pageClass} ${pageSeparator}`} lang="es-PE" spellCheck={false}>
         <MineduHeader />
 
         {/* IV. ESTUDIANTE Y APRENDIZAJE */}
@@ -923,10 +928,10 @@ export const FichaPreview: React.FC<FichaPreviewProps> = ({
         </div>
 
         {/* Quiet signature line */}
-        <div className="mt-8 flex items-end justify-between text-[9.5px] text-slate-700">
-          <div className="text-center w-64">
+        <div className="mt-8 flex items-end justify-between text-[9.5px] text-slate-700 print-keep-together">
+          <div className="text-center w-72">
             <div className="border-b border-black mb-1" />
-            <div className="font-semibold text-black">Prof. {tutor}</div>
+            <div className="font-semibold text-black">{tutorSig.displayLine}</div>
             <div>
               {config.grado} &ldquo;{config.seccion}&rdquo; · {sedeLabel}
             </div>

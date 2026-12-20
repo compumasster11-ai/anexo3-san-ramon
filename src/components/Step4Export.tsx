@@ -1,47 +1,83 @@
 import React, { useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
   Download,
   FileDown,
+  FileSpreadsheet,
   FolderArchive,
   Printer,
   Upload,
 } from 'lucide-react';
-import type { ClassroomData, StudentRecord } from '../types';
+import type { ClassroomData, LocalBackupFilter, StudentRecord } from '../types';
 import { FichaPreview } from './FichaPreview';
 import { downloadClassroomZip, downloadWordDocument } from '../lib/exportDoc';
+import {
+  downloadConsolidatedCsv,
+  downloadConsolidatedXlsx,
+  downloadLocalBackupJson,
+  downloadSingleAulaJson,
+} from '../lib/exportSpreadsheet';
+import { formatTutorSignature, getSedeAndTurno } from '../lib/templates';
+
+type ExportScope = 'current' | LocalBackupFilter;
 
 interface Step4ExportProps {
   classroom: ClassroomData;
   selectedStudentIndex: number;
+  redisConnected: boolean;
   onSelectStudentIndex: (idx: number) => void;
   onPrintSingle: (student: StudentRecord) => void;
   onPrintAll: () => void;
-  onImportJson: (data: ClassroomData) => void;
+  onFetchLocalClassrooms: (local: LocalBackupFilter) => Promise<ClassroomData[]>;
+  onImportBackupText: (rawText: string) => Promise<{ ok: boolean; message: string }>;
   onBack: () => void;
 }
 
 export const Step4Export: React.FC<Step4ExportProps> = ({
   classroom,
   selectedStudentIndex,
+  redisConnected,
   onSelectStudentIndex,
   onPrintSingle,
   onPrintAll,
-  onImportJson,
+  onFetchLocalClassrooms,
+  onImportBackupText,
   onBack,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [exporting, setExporting] = useState<'single' | 'all' | 'zip' | null>(null);
-  const { config, students } = classroom;
+  const [exporting, setExporting] = useState<'single' | 'all' | 'zip' | 'xlsx' | 'csv' | 'json' | null>(null);
+  const [scope, setScope] = useState<ExportScope>('current');
+  const [feedback, setFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
+  const { config, students } = classroom;
   const safeIndex = Math.min(Math.max(0, selectedStudentIndex), Math.max(0, students.length - 1));
   const currentStudent = students[safeIndex];
+  const tutorSig = formatTutorSignature(config.tutor);
+  const sedeInfo = getSedeAndTurno(config.sede);
+
+  const resolveClassroomsForScope = async (
+    targetScope: ExportScope
+  ): Promise<{ list: ClassroomData[]; label: string }> => {
+    if (targetScope === 'current') {
+      return {
+        list: [classroom],
+        label: `${config.sede}_${config.grado}_Sec_${config.seccion}`,
+      };
+    }
+    const list = await onFetchLocalClassrooms(targetScope);
+    return {
+      list,
+      label: targetScope === 'Todas' ? 'Todas_las_Sedes' : targetScope,
+    };
+  };
 
   const handleDownloadWord = async (mode: 'single' | 'all' | 'zip') => {
     if (exporting) return;
     setExporting(mode);
+    setFeedback(null);
     try {
       if (mode === 'single' && currentStudent) {
         await downloadWordDocument(config, [currentStudent], currentStudent.name.slice(0, 24));
@@ -55,18 +91,77 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
     }
   };
 
-  const handleExportBackupJson = () => {
-    const blob = new Blob([JSON.stringify(classroom, null, 2)], {
-      type: 'application/json;charset=utf-8',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `respaldo_anexo3_${classroom.id}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+  const handleExportSpreadsheet = async (format: 'xlsx' | 'csv') => {
+    if (exporting) return;
+    setExporting(format);
+    setFeedback(null);
+    try {
+      const { list, label } = await resolveClassroomsForScope(scope);
+      const totalStudents = list.reduce((sum, c) => sum + c.students.length, 0);
+      if (!list.length || !totalStudents) {
+        setFeedback({
+          kind: 'error',
+          text: 'No se encontraron aulas con estudiantes para el filtro seleccionado.',
+        });
+        return;
+      }
+      if (format === 'xlsx') {
+        await downloadConsolidatedXlsx(list, label);
+        setFeedback({
+          kind: 'ok',
+          text: `Excel (.xlsx) descargado con ${list.length} aula(s) y ${totalStudents} estudiante(s) en 2 hojas (Consolidado y Áreas CNEB).`,
+        });
+      } else {
+        downloadConsolidatedCsv(list, label);
+        setFeedback({
+          kind: 'ok',
+          text: `CSV (.csv) descargado con ${list.length} aula(s) y ${totalStudents} estudiante(s).`,
+        });
+      }
+    } catch {
+      setFeedback({
+        kind: 'error',
+        text: 'No se pudo generar el archivo de hoja de cálculo.',
+      });
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const handleExportLocalJson = async (target: 'current' | LocalBackupFilter) => {
+    if (exporting) return;
+    setExporting('json');
+    setFeedback(null);
+    try {
+      if (target === 'current') {
+        downloadSingleAulaJson(classroom);
+        setFeedback({
+          kind: 'ok',
+          text: `Respaldo JSON del aula actual (${config.grado} “${config.seccion}”) descargado.`,
+        });
+        return;
+      }
+      const list = await onFetchLocalClassrooms(target);
+      const count = downloadLocalBackupJson(list, target);
+      if (!count) {
+        setFeedback({
+          kind: 'error',
+          text: `No hay aulas guardadas en ${target} para respaldar.`,
+        });
+        return;
+      }
+      setFeedback({
+        kind: 'ok',
+        text: `Respaldo JSON de ${target} descargado (${count} aula${count === 1 ? '' : 's'}).`,
+      });
+    } catch {
+      setFeedback({
+        kind: 'error',
+        text: 'No se pudo descargar el respaldo JSON.',
+      });
+    } finally {
+      setExporting(null);
+    }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -74,14 +169,10 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result || '{}'));
-        if (parsed && parsed.config && Array.isArray(parsed.students)) {
-          onImportJson(parsed as ClassroomData);
-        }
-      } catch {
-        // Ignore malformed JSON silently without alert
-      }
+      void (async () => {
+        const res = await onImportBackupText(String(reader.result || ''));
+        setFeedback({ kind: res.ok ? 'ok' : 'error', text: res.message });
+      })();
     };
     reader.readAsText(file);
     e.target.value = '';
@@ -92,16 +183,42 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
       <section className="bg-white border border-[#BAE6FD] rounded-xl p-8 text-center">
         <h2 className="text-lg font-bold text-[#0C4A6E]">No hay fichas para exportar</h2>
         <p className="text-sm text-slate-600 mt-1">
-          Agrega estudiantes en el Paso 2 para generar sus fichas en Word o PDF.
+          Agrega estudiantes en el Paso 2 para generar sus fichas en Word, PDF o Excel.
         </p>
-        <button
-          type="button"
-          onClick={onBack}
-          className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0369A1] text-white text-sm font-semibold cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Volver al Paso 3
-        </button>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0369A1] text-white text-sm font-semibold cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Volver al Paso 3
+          </button>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-sm font-medium cursor-pointer"
+          >
+            <Upload className="w-4 h-4" />
+            Importar respaldo JSON
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json"
+            onChange={handleFileChange}
+            className="hidden"
+          />
+        </div>
+        {feedback && (
+          <p
+            className={`mt-4 text-xs font-medium ${
+              feedback.kind === 'ok' ? 'text-emerald-700' : 'text-red-700'
+            }`}
+          >
+            {feedback.text}
+          </p>
+        )}
       </section>
     );
   }
@@ -110,44 +227,31 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
     <div className="space-y-6">
       {/* Download actions card */}
       <section className="bg-white border border-[#BAE6FD] rounded-xl p-6 md:p-8">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <h2 className="text-xl font-bold text-[#0C4A6E] tracking-tight">
               Revisar y descargar fichas
             </h2>
             <p className="text-sm text-slate-600 mt-1 tabular-nums">
-              {config.sede} · {config.grado} &ldquo;{config.seccion}&rdquo; · {students.length} estudiantes · {config.areasSeleccionadas.length} áreas incluidas
+              {sedeInfo.displayLabel} · {config.grado} &ldquo;{config.seccion}&rdquo; · {students.length} estudiantes · 8 filas oficiales Anexo N.° 3
             </p>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={handleExportBackupJson}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Respaldo JSON
-            </button>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer whitespace-nowrap"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              Importar JSON
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/json"
-              onChange={handleFileChange}
-              className="hidden"
-            />
+          <div className="text-xs text-slate-600 bg-sky-50 border border-sky-200 rounded-lg px-3 py-2">
+            Firma al pie: <strong className="text-[#0C4A6E]">{tutorSig.displayLine}</strong>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6 pt-5 border-t border-slate-100">
+        {!tutorSig.hasName && (
+          <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+            <span>
+              Aún no ingresaste el nombre del <strong>tutor(a)</strong> en el Paso 1. El cierre de cada ficha se imprimirá con una línea en blanco para firma manual.
+            </span>
+          </div>
+        )}
+
+        {/* Word / ZIP / PDF row */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-5 pt-5 border-t border-slate-100">
           {/* Single student download */}
           <div className="flex flex-col justify-between p-4 rounded-lg bg-slate-50 border border-slate-200 gap-3">
             <div>
@@ -184,7 +288,7 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
                 Todo el aula ({students.length} fichas)
               </div>
               <div className="text-sm font-semibold text-[#0C4A6E] mt-0.5">
-                Formato oficial MINEDU: 2 páginas A4 por estudiante
+                Formato oficial MINEDU: 2 páginas A4 exactas por estudiante
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -217,6 +321,125 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Consolidated Excel/CSV & Local JSON Backups */}
+        <div className="mt-5 pt-5 border-t border-slate-100 grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="p-4 rounded-lg border border-emerald-200 bg-emerald-50/50 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-emerald-950">
+                  Consolidado Excel / CSV
+                </h3>
+                <p className="text-xs text-emerald-900/80 mt-0.5">
+                  Columnas: Sede, Turno, Grado, Sección, Estudiante, Edad, Convivencia, Conducta, Asistencia, Barreras, Apoyos y Estado %.
+                </p>
+              </div>
+              <select
+                value={scope}
+                onChange={(e) => setScope(e.target.value as ExportScope)}
+                aria-label="Alcance del consolidado"
+                className="h-8 px-2 text-xs font-medium bg-white border border-emerald-300 rounded-md text-slate-800"
+              >
+                <option value="current">Solo esta aula</option>
+                {redisConnected && (
+                  <>
+                    <option value="Chontapaccha">Local Chontapaccha (M y T)</option>
+                    <option value="La Recoleta">Sede La Recoleta</option>
+                    <option value="Todas">Todas las aulas guardadas</option>
+                  </>
+                )}
+              </select>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={exporting !== null}
+                onClick={() => void handleExportSpreadsheet('xlsx')}
+                className="flex-1 min-w-[140px] inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                {exporting === 'xlsx' ? 'Generando...' : 'Exportar Excel (.xlsx)'}
+              </button>
+              <button
+                type="button"
+                disabled={exporting !== null}
+                onClick={() => void handleExportSpreadsheet('csv')}
+                className="flex-1 min-w-[120px] inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-white border border-emerald-600 text-emerald-800 hover:bg-emerald-50 disabled:opacity-60 text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-4 h-4" />
+                {exporting === 'csv' ? 'Generando...' : 'Exportar CSV (.csv)'}
+              </button>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-lg border border-slate-200 bg-slate-50 space-y-3">
+            <div>
+              <h3 className="text-sm font-bold text-[#0C4A6E]">
+                Respaldo JSON por local
+              </h3>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Copia rápida para restaurar un aula o todo un local (Chontapaccha / La Recoleta) sin perder avances.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={exporting !== null}
+                onClick={() => void handleExportLocalJson('current')}
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Aula actual
+              </button>
+              <button
+                type="button"
+                disabled={exporting !== null}
+                onClick={() => void handleExportLocalJson('Chontapaccha')}
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-[#0C4A6E] bg-white border border-sky-300 hover:bg-sky-50 rounded-lg cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Chontapaccha
+              </button>
+              <button
+                type="button"
+                disabled={exporting !== null}
+                onClick={() => void handleExportLocalJson('La Recoleta')}
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-[#0C4A6E] bg-white border border-sky-300 hover:bg-sky-50 rounded-lg cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                La Recoleta
+              </button>
+              <button
+                type="button"
+                disabled={exporting !== null}
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-white bg-[#0369A1] hover:bg-[#075985] rounded-lg cursor-pointer whitespace-nowrap"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                Importar JSON
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/json,.json"
+                onChange={handleFileChange}
+                className="hidden"
+              />
+            </div>
+          </div>
+        </div>
+
+        {feedback && (
+          <div
+            className={`mt-4 rounded-lg px-3.5 py-2.5 text-xs font-medium border ${
+              feedback.kind === 'ok'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-red-50 border-red-200 text-red-900'
+            }`}
+          >
+            {feedback.text}
+          </div>
+        )}
 
         {/* Navigation toolbar */}
         <div className="flex items-center justify-between gap-3 mt-6 pt-5 border-t border-slate-100">

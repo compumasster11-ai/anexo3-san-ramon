@@ -1,20 +1,24 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Cloud, CloudOff, FolderArchive, Loader2, Save } from 'lucide-react';
+import { AlertTriangle, Cloud, CloudOff, FolderArchive, Loader2, Save } from 'lucide-react';
 import type {
   BulkProfilePayload,
   ClassroomConfig,
   ClassroomData,
   ClassroomSummary,
+  LocalBackupFilter,
+  SaveConflictInfo,
   ServerStatus,
   StudentRecord,
 } from './types';
 import {
-  SEDE_DISPLAY_LABELS,
   applyProfileToStudent,
   createDefaultClassroom,
   getExpectedStudentCount,
+  getSedeAndTurno,
+  matchesLocalBackupFilter,
   slugifyClassroomId,
 } from './lib/templates';
+import { parseBackupJson } from './lib/exportSpreadsheet';
 import { Step1Classroom } from './components/Step1Classroom';
 import { Step2Students } from './components/Step2Students';
 import { Step3BulkAndEdit } from './components/Step3BulkAndEdit';
@@ -87,10 +91,14 @@ export default function App() {
   const [syncState, setSyncState] = useState<'idle' | 'saving' | 'saved-cloud' | 'saved-local' | 'error'>('idle');
   const [syncError, setSyncError] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
+  const [editPin, setEditPin] = useState('');
+  const [conflictInfo, setConflictInfo] = useState<SaveConflictInfo | null>(null);
 
   const autosaveTimerRef = useRef<number | null>(null);
   const classroomRef = useRef<ClassroomData>(classroom);
+  const editPinRef = useRef<string>(editPin);
   classroomRef.current = classroom;
+  editPinRef.current = editPin;
 
   // Fetch backend & Redis status
   const refreshStatus = useCallback(async () => {
@@ -143,9 +151,12 @@ export default function App() {
     }
   }, [classroom]);
 
-  // Save classroom to Upstash Redis
+  // Save classroom to Upstash Redis (with revision conflict & optional edit PIN)
   const saveToCloud = useCallback(
-    async (dataToSave?: ClassroomData) => {
+    async (
+      dataToSave?: ClassroomData,
+      opts?: { newEditPin?: string; clearEditPin?: boolean; forceOverwrite?: boolean }
+    ) => {
       const payload = dataToSave ?? classroomRef.current;
       if (!status?.redisConnected) {
         setSyncState('saved-local');
@@ -156,18 +167,51 @@ export default function App() {
       setSyncState('saving');
       setSyncError(null);
       try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (editPinRef.current) {
+          headers['X-Aula-Pin'] = editPinRef.current;
+        }
         const res = await fetch(`/api/aulas/${encodeURIComponent(payload.id)}`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             config: payload.config,
             students: payload.students,
+            baseRevision: payload.revision,
+            editorName: payload.config.tutor,
+            newEditPin: opts?.newEditPin,
+            clearEditPin: opts?.clearEditPin,
+            forceOverwrite: opts?.forceOverwrite,
           }),
         });
         const result = await res.json();
+        if (res.status === 409 && result.code === 'VERSION_CONFLICT' && result.conflict) {
+          setConflictInfo(result.conflict as SaveConflictInfo);
+          setSyncState('error');
+          setSyncError(result.error || 'Conflicto de edición detectado.');
+          return;
+        }
+        if (res.status === 403 && result.code === 'EDIT_PIN_REQUIRED') {
+          setSyncState('error');
+          setSyncError(result.error || 'Se requiere clave de edición.');
+          setDrawerOpen(true);
+          return;
+        }
         if (!res.ok || !result.ok) {
           throw new Error(result.error || 'No se pudo guardar en Upstash Redis.');
         }
+        setConflictInfo(null);
+        setClassroom((prev) =>
+          prev.id === payload.id
+            ? {
+                ...prev,
+                revision: result.revision,
+                lastEditedBy: result.lastEditedBy,
+                hasEditPin: result.hasEditPin,
+                updatedAt: result.updatedAt || prev.updatedAt,
+              }
+            : prev
+        );
         setSyncState('saved-cloud');
         setIsDirty(false);
         void refreshAulas();
@@ -179,9 +223,9 @@ export default function App() {
     [status?.redisConnected, refreshAulas]
   );
 
-  // Debounced auto-save when classroom changes
+  // Debounced auto-save when classroom changes (paused during conflict)
   useEffect(() => {
-    if (!isDirty) return;
+    if (!isDirty || conflictInfo) return;
     if (autosaveTimerRef.current) {
       window.clearTimeout(autosaveTimerRef.current);
     }
@@ -198,7 +242,7 @@ export default function App() {
         window.clearTimeout(autosaveTimerRef.current);
       }
     };
-  }, [classroom, isDirty, status?.redisConnected, saveToCloud]);
+  }, [classroom, isDirty, conflictInfo, status?.redisConnected, saveToCloud]);
 
   // Load classroom by ID from Upstash Redis
   const handleLoadAula = async (id: string) => {
@@ -208,8 +252,11 @@ export default function App() {
       if (!res.ok || !data.ok || !data.aula) return;
       const normalized = normalizeClassroom(data.aula as ClassroomData);
       setClassroom(normalized);
+      setConflictInfo(null);
+      setEditPin('');
       setSelectedStudentIndex(0);
       setSyncState('saved-cloud');
+      setSyncError(null);
       setIsDirty(false);
       setStep(data.aula.students?.length ? 3 : 1);
     } catch {
@@ -220,9 +267,20 @@ export default function App() {
   // Delete classroom from Upstash Redis
   const handleDeleteAula = async (id: string) => {
     try {
+      const headers: Record<string, string> = {};
+      if (editPinRef.current) {
+        headers['X-Aula-Pin'] = editPinRef.current;
+      }
       const res = await fetch(`/api/aulas/${encodeURIComponent(id)}`, {
         method: 'DELETE',
+        headers,
       });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 403 && data.code === 'EDIT_PIN_REQUIRED') {
+        setSyncState('error');
+        setSyncError(data.error || 'Ingresa la clave de edición para eliminar esta aula.');
+        return;
+      }
       if (res.ok) {
         setSavedAulas((prev) => prev.filter((a) => a.id !== id));
       }
@@ -235,11 +293,47 @@ export default function App() {
     const fresh = createDefaultClassroom();
     fresh.id = `${fresh.id}_${Date.now().toString(36).slice(-4)}`;
     setClassroom(fresh);
+    setConflictInfo(null);
+    setEditPin('');
     setSelectedStudentIndex(0);
     setStep(1);
     setIsDirty(false);
     setSyncState('idle');
+    setSyncError(null);
   };
+
+  // Fetch classrooms for a specific local (Redis when connected + current local classroom fallback)
+  const fetchClassroomsForLocal = useCallback(
+    async (local: LocalBackupFilter): Promise<ClassroomData[]> => {
+      const cur = classroomRef.current;
+      const byId = new Map<string, ClassroomData>();
+      if (matchesLocalBackupFilter(cur.config.sede, local) && cur.students.length > 0) {
+        byId.set(cur.id, cur);
+      }
+      if (status?.redisConnected) {
+        try {
+          const res = await fetch(
+            `/api/aulas/export/local?local=${encodeURIComponent(local)}`
+          );
+          if (res.ok) {
+            const data = (await res.json()) as { ok: boolean; classrooms?: ClassroomData[] };
+            if (data.ok && Array.isArray(data.classrooms)) {
+              for (const raw of data.classrooms) {
+                const normalized = normalizeClassroom(raw);
+                if (!byId.has(normalized.id)) {
+                  byId.set(normalized.id, normalized);
+                }
+              }
+            }
+          }
+        } catch {
+          // Fall back to current in-memory classroom
+        }
+      }
+      return Array.from(byId.values());
+    },
+    [status?.redisConnected]
+  );
 
   // Mutation helpers
   const updateConfig = (nextConfig: ClassroomConfig) => {
@@ -296,19 +390,94 @@ export default function App() {
     setIsDirty(true);
   };
 
-  const handleImportJson = (data: ClassroomData) => {
-    const cleanId = data.id && /^[a-zA-Z0-9_-]{1,80}$/.test(data.id)
-      ? data.id
-      : slugifyClassroomId(data.config);
-    setClassroom(
-      normalizeClassroom({
+  const handleImportBackupText = async (
+    rawText: string
+  ): Promise<{ ok: boolean; message: string }> => {
+    const parsed = parseBackupJson(rawText);
+    if (parsed.kind === 'invalid') {
+      return { ok: false, message: parsed.error };
+    }
+    if (parsed.kind === 'single') {
+      const data = parsed.classroom;
+      const cleanId =
+        data.id && /^[a-zA-Z0-9_-]{1,80}$/.test(data.id)
+          ? data.id
+          : slugifyClassroomId(data.config);
+      const normalized = normalizeClassroom({
         ...data,
         id: cleanId,
+        revision: undefined,
         updatedAt: new Date().toISOString(),
-      })
-    );
-    setSelectedStudentIndex(0);
-    setIsDirty(true);
+      });
+      setClassroom(normalized);
+      setConflictInfo(null);
+      setSelectedStudentIndex(0);
+      setIsDirty(true);
+      return {
+        ok: true,
+        message: `Aula importada: ${normalized.config.grado} “${normalized.config.seccion}” (${normalized.students.length} estudiantes).`,
+      };
+    }
+
+    // Multi-classroom local backup bundle
+    const normalizedList = parsed.classrooms.map((item) => {
+      const cleanId =
+        item.id && /^[a-zA-Z0-9_-]{1,80}$/.test(item.id)
+          ? item.id
+          : slugifyClassroomId(item.config);
+      return normalizeClassroom({
+        ...item,
+        id: cleanId,
+        updatedAt: new Date().toISOString(),
+      });
+    });
+
+    let cloudSaved = 0;
+    let cloudSkipped = 0;
+    if (status?.redisConnected) {
+      for (const item of normalizedList) {
+        try {
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+          if (editPinRef.current) headers['X-Aula-Pin'] = editPinRef.current;
+          const res = await fetch(`/api/aulas/${encodeURIComponent(item.id)}`, {
+            method: 'PUT',
+            headers,
+            body: JSON.stringify({
+              config: item.config,
+              students: item.students,
+              editorName: item.config.tutor || 'Restauración JSON',
+            }),
+          });
+          if (res.ok) {
+            cloudSaved += 1;
+          } else {
+            cloudSkipped += 1;
+          }
+        } catch {
+          cloudSkipped += 1;
+        }
+      }
+      void refreshAulas();
+    }
+
+    if (normalizedList[0]) {
+      setClassroom(normalizedList[0]);
+      setConflictInfo(null);
+      setSelectedStudentIndex(0);
+    }
+
+    if (status?.redisConnected) {
+      return {
+        ok: cloudSaved > 0,
+        message: `Respaldo de ${parsed.local} procesado: ${cloudSaved} aula(s) restaurada(s) en la nube${
+          cloudSkipped ? ` (${cloudSkipped} omitida(s) por protección de clave)` : ''
+        }.`,
+      };
+    }
+    return {
+      ok: true,
+      message: `Respaldo de ${parsed.local} cargado (${normalizedList.length} aulas). Se abrió la primera aula en este navegador.`,
+    };
   };
 
   // Print handlers (populates #print-root then invokes window.print)
@@ -481,7 +650,7 @@ export default function App() {
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600 mt-1 tabular-nums">
                   <span>Anexo N.° 3 · Norma Técnica 2027</span>
                   <span aria-hidden="true">·</span>
-                  <span>{SEDE_DISPLAY_LABELS[classroom.config.sede] || classroom.config.sede}</span>
+                  <span>{getSedeAndTurno(classroom.config.sede).displayLabel}</span>
                   <span aria-hidden="true">·</span>
                   <span>
                     {classroom.config.grado} &ldquo;{classroom.config.seccion}&rdquo; ({classroom.config.anio})
@@ -503,6 +672,38 @@ export default function App() {
               </button>
             </div>
           </div>
+
+          {conflictInfo && (
+            <div className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-950 shadow-sm">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-bold">
+                    Se evitó una sobrescritura accidental
+                  </div>
+                  <p className="mt-0.5">
+                    <strong>{conflictInfo.lastEditedBy}</strong> guardó una versión más reciente (Rev. #{conflictInfo.currentRevision}). Elige si deseas recargar su versión o guardar tus cambios encima.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleLoadAula(classroom.id)}
+                  className="h-8 px-3 rounded-lg bg-white border border-amber-400 text-amber-950 font-semibold hover:bg-amber-100 cursor-pointer whitespace-nowrap"
+                >
+                  Recargar última
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void saveToCloud(undefined, { forceOverwrite: true })}
+                  className="h-8 px-3 rounded-lg bg-amber-700 text-white font-semibold hover:bg-amber-800 cursor-pointer whitespace-nowrap"
+                >
+                  Sobrescribir
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Active step view */}
           {step === 1 && (
@@ -551,10 +752,12 @@ export default function App() {
             <Step4Export
               classroom={classroom}
               selectedStudentIndex={selectedStudentIndex}
+              redisConnected={Boolean(status?.redisConnected)}
               onSelectStudentIndex={setSelectedStudentIndex}
               onPrintSingle={(student) => triggerPrint([student])}
               onPrintAll={() => triggerPrint(classroom.students)}
-              onImportJson={handleImportJson}
+              onFetchLocalClassrooms={fetchClassroomsForLocal}
+              onImportBackupText={handleImportBackupText}
               onBack={() => setStep(3)}
             />
           )}
@@ -601,14 +804,17 @@ export default function App() {
         onClose={() => setDrawerOpen(false)}
         status={status}
         savedAulas={savedAulas}
-        currentAulaId={classroom.id}
+        currentAula={classroom}
+        currentEditPin={editPin}
+        onChangeEditPin={setEditPin}
         loadingList={loadingList}
         onRefreshStatus={refreshStatus}
         onRefreshAulas={refreshAulas}
-        onSaveNow={() => saveToCloud()}
+        onSaveNow={(opts) => saveToCloud(undefined, opts)}
         onLoadAula={handleLoadAula}
         onDeleteAula={handleDeleteAula}
         onCreateNewAula={handleCreateNewAula}
+        onFetchLocalClassrooms={fetchClassroomsForLocal}
         isSaving={syncState === 'saving'}
       />
     </>

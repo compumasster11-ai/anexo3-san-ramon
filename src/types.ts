@@ -91,6 +91,9 @@ export interface ClassroomData {
   config: ClassroomConfig;
   students: StudentRecord[];
   updatedAt: string;
+  revision?: number;
+  lastEditedBy?: string;
+  hasEditPin?: boolean;
 }
 
 export interface ClassroomSummary {
@@ -102,6 +105,25 @@ export interface ClassroomSummary {
   anio: string;
   tutor: string;
   studentCount: number;
+  updatedAt: string;
+  revision?: number;
+  lastEditedBy?: string;
+  hasEditPin?: boolean;
+}
+
+export type LocalBackupFilter = 'Chontapaccha' | 'La Recoleta' | 'Todas';
+
+export interface LocalBackupBundle {
+  backupType: 'sanramon-local-backup';
+  version: 1;
+  local: LocalBackupFilter;
+  exportedAt: string;
+  classrooms: ClassroomData[];
+}
+
+export interface SaveConflictInfo {
+  currentRevision: number;
+  lastEditedBy: string;
   updatedAt: string;
 }
 

@@ -64,11 +64,65 @@ interface StoredSummary {
   tutor: string;
   studentCount: number;
   updatedAt: string;
+  revision?: number;
+  lastEditedBy?: string;
+  hasEditPin?: boolean;
+}
+
+interface StoredAulaRecord {
+  id: string;
+  config: Record<string, unknown>;
+  students: unknown[];
+  updatedAt: string;
+  revision: number;
+  lastEditedBy: string;
+  editPinHash?: string;
+  editPinSalt?: string;
 }
 
 function getSafeString(v: unknown, maxLen = 2000): string {
   if (typeof v !== 'string') return '';
   return v.slice(0, maxLen);
+}
+
+function hashAulaPin(pin: string, salt?: string): { hash: string; salt: string } {
+  const usedSalt = salt || crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(pin, usedSalt, 32).toString('hex');
+  return { hash, salt: usedSalt };
+}
+
+function verifyAulaPin(pin: string, storedHash?: string, storedSalt?: string): boolean {
+  if (!storedHash || !storedSalt) return true;
+  if (!pin) return false;
+  try {
+    const derived = crypto.scryptSync(pin, storedSalt, 32);
+    const expected = Buffer.from(storedHash, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeAulaForClient(record: StoredAulaRecord) {
+  return {
+    id: record.id,
+    config: record.config,
+    students: record.students,
+    updatedAt: record.updatedAt,
+    revision: record.revision || 1,
+    lastEditedBy: record.lastEditedBy || '',
+    hasEditPin: Boolean(record.editPinHash && record.editPinSalt),
+  };
+}
+
+function matchesLocalFilter(sede: string, filter: string): boolean {
+  if (!filter || filter === 'Todas') return true;
+  if (filter === 'La Recoleta') return sede === 'Sede La Recoleta';
+  if (filter === 'Chontapaccha') {
+    return sede === 'Sede Chontapaccha' || sede === 'Turno Tarde Chontapaccha';
+  }
+  return true;
 }
 
 function validateCronAuth(req: Request): boolean {
@@ -240,6 +294,41 @@ async function startServer(): Promise<void> {
     }
   });
 
+  // Export full sanitized classrooms by local (for Excel/CSV/JSON coordinator backup)
+  app.get('/api/aulas/export/local', async (req: Request, res: Response) => {
+    if (!isRedisConfigured()) {
+      res.status(503).json({
+        ok: false,
+        code: 'REDIS_NOT_CONFIGURED',
+        error: 'Upstash Redis no está configurado en el servidor.',
+      });
+      return;
+    }
+    const localFilter = getSafeString(req.query.local, 40) || 'Todas';
+    try {
+      const index = await readIndex();
+      const targets = index.filter((item) => matchesLocalFilter(item.sede, localFilter));
+      const classrooms = [];
+      for (const item of targets) {
+        if (!ID_PATTERN.test(item.id)) continue;
+        const raw = await redisCommand<string | null>(['GET', `${AULA_PREFIX}${item.id}`]);
+        if (!raw) continue;
+        try {
+          const parsed = JSON.parse(raw) as StoredAulaRecord;
+          classrooms.push(sanitizeAulaForClient(parsed));
+        } catch {
+          // Skip malformed stored entry
+        }
+      }
+      res.json({ ok: true, local: localFilter, classrooms });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Error al exportar aulas desde Upstash Redis.',
+      });
+    }
+  });
+
   // Load a specific classroom from Upstash Redis
   app.get('/api/aulas/:id', async (req: Request, res: Response) => {
     const id = String(req.params.id || '');
@@ -261,8 +350,8 @@ async function startServer(): Promise<void> {
         res.status(404).json({ ok: false, error: 'Aula no encontrada en Upstash Redis.' });
         return;
       }
-      const aula = JSON.parse(raw);
-      res.json({ ok: true, aula });
+      const aula = JSON.parse(raw) as StoredAulaRecord;
+      res.json({ ok: true, aula: sanitizeAulaForClient(aula) });
     } catch (err) {
       res.status(502).json({
         ok: false,
@@ -271,7 +360,7 @@ async function startServer(): Promise<void> {
     }
   });
 
-  // Save/update a classroom in Upstash Redis
+  // Save/update a classroom in Upstash Redis (with optimistic concurrency + optional edit PIN)
   app.put('/api/aulas/:id', async (req: Request, res: Response) => {
     const id = String(req.params.id || '');
     if (!ID_PATTERN.test(id)) {
@@ -299,33 +388,124 @@ async function startServer(): Promise<void> {
     }
 
     const cfg = body.config as Record<string, unknown>;
-    const updatedAt = new Date().toISOString();
-    const record = {
-      id,
-      config: body.config,
-      students: body.students,
-      updatedAt,
-    };
-
-    const summary: StoredSummary = {
-      id,
-      sede: getSafeString(cfg.sede, 80) || 'Sede La Recoleta',
-      nivel: getSafeString(cfg.nivel, 40) || 'Secundaria',
-      grado: getSafeString(cfg.grado, 60) || '3.° de Secundaria',
-      seccion: getSafeString(cfg.seccion, 20) || 'A',
-      anio: getSafeString(cfg.anio, 12) || '2026',
-      tutor: getSafeString(cfg.tutor, 120),
-      studentCount: body.students.length,
-      updatedAt,
-    };
+    const headerPin = getSafeString(req.headers['x-aula-pin'], 32).trim();
+    const editPin = headerPin || getSafeString(body.editPin, 32).trim();
+    const newEditPin = getSafeString(body.newEditPin, 32).trim();
+    const clearEditPin = body.clearEditPin === true;
+    const forceOverwrite = body.forceOverwrite === true;
+    const baseRevision =
+      typeof body.baseRevision === 'number' && Number.isFinite(body.baseRevision)
+        ? body.baseRevision
+        : undefined;
+    const editorName =
+      getSafeString(body.editorName, 120).trim() ||
+      getSafeString(cfg.tutor, 120).trim() ||
+      'Docente sin especificar';
 
     try {
+      const existingRaw = await redisCommand<string | null>(['GET', `${AULA_PREFIX}${id}`]);
+      let existing: StoredAulaRecord | null = null;
+      if (existingRaw) {
+        try {
+          existing = JSON.parse(existingRaw) as StoredAulaRecord;
+        } catch {
+          existing = null;
+        }
+      }
+
+      // Check existing classroom edit PIN before allowing update
+      if (existing?.editPinHash && existing?.editPinSalt) {
+        if (!verifyAulaPin(editPin, existing.editPinHash, existing.editPinSalt)) {
+          res.status(403).json({
+            ok: false,
+            code: 'EDIT_PIN_REQUIRED',
+            error: 'Esta aula está protegida con clave de edición. Ingresa la clave del tutor para guardar cambios.',
+          });
+          return;
+        }
+      }
+
+      // Optimistic concurrency check to prevent silent overwrites by another tutor
+      const currentRevision = existing?.revision || 0;
+      if (
+        existing &&
+        !forceOverwrite &&
+        baseRevision !== undefined &&
+        currentRevision > baseRevision
+      ) {
+        res.status(409).json({
+          ok: false,
+          code: 'VERSION_CONFLICT',
+          error: `Esta aula fue actualizada por ${existing.lastEditedBy || 'otro tutor'} (revisión #${currentRevision}).`,
+          conflict: {
+            currentRevision,
+            lastEditedBy: existing.lastEditedBy || 'Otro tutor',
+            updatedAt: existing.updatedAt,
+          },
+        });
+        return;
+      }
+
+      // Preserve, update, or clear edit PIN hash
+      let editPinHash = existing?.editPinHash;
+      let editPinSalt = existing?.editPinSalt;
+      if (clearEditPin) {
+        editPinHash = undefined;
+        editPinSalt = undefined;
+      } else if (newEditPin) {
+        if (newEditPin.length < 4 || newEditPin.length > 20) {
+          res.status(400).json({
+            ok: false,
+            error: 'La clave de edición debe tener entre 4 y 20 caracteres.',
+          });
+          return;
+        }
+        const hashed = hashAulaPin(newEditPin);
+        editPinHash = hashed.hash;
+        editPinSalt = hashed.salt;
+      }
+
+      const updatedAt = new Date().toISOString();
+      const nextRevision = currentRevision + 1;
+      const record: StoredAulaRecord = {
+        id,
+        config: cfg,
+        students: body.students,
+        updatedAt,
+        revision: nextRevision,
+        lastEditedBy: editorName,
+        ...(editPinHash && editPinSalt ? { editPinHash, editPinSalt } : {}),
+      };
+
+      const summary: StoredSummary = {
+        id,
+        sede: getSafeString(cfg.sede, 80) || 'Sede La Recoleta',
+        nivel: 'Secundaria',
+        grado: getSafeString(cfg.grado, 60) || '1.° de Secundaria',
+        seccion: getSafeString(cfg.seccion, 20) || 'A',
+        anio: getSafeString(cfg.anio, 12) || '2026',
+        tutor: getSafeString(cfg.tutor, 120),
+        studentCount: body.students.length,
+        updatedAt,
+        revision: nextRevision,
+        lastEditedBy: editorName,
+        hasEditPin: Boolean(editPinHash && editPinSalt),
+      };
+
       await redisCommand(['SET', `${AULA_PREFIX}${id}`, JSON.stringify(record)]);
       const index = await readIndex();
       const filtered = index.filter((item) => item.id !== id);
       filtered.unshift(summary);
-      await writeIndex(filtered.slice(0, 100));
-      res.json({ ok: true, id, updatedAt, summary });
+      await writeIndex(filtered.slice(0, 120));
+      res.json({
+        ok: true,
+        id,
+        updatedAt,
+        revision: nextRevision,
+        lastEditedBy: editorName,
+        hasEditPin: Boolean(editPinHash && editPinSalt),
+        summary,
+      });
     } catch (err) {
       res.status(502).json({
         ok: false,
@@ -334,7 +514,7 @@ async function startServer(): Promise<void> {
     }
   });
 
-  // Delete a saved classroom from Upstash Redis
+  // Delete a saved classroom from Upstash Redis (respects classroom edit PIN)
   app.delete('/api/aulas/:id', async (req: Request, res: Response) => {
     const id = String(req.params.id || '');
     if (!ID_PATTERN.test(id)) {
@@ -349,7 +529,22 @@ async function startServer(): Promise<void> {
       });
       return;
     }
+    const headerPin = getSafeString(req.headers['x-aula-pin'], 32).trim();
     try {
+      const existingRaw = await redisCommand<string | null>(['GET', `${AULA_PREFIX}${id}`]);
+      if (existingRaw) {
+        const existing = JSON.parse(existingRaw) as StoredAulaRecord;
+        if (existing?.editPinHash && existing?.editPinSalt) {
+          if (!verifyAulaPin(headerPin, existing.editPinHash, existing.editPinSalt)) {
+            res.status(403).json({
+              ok: false,
+              code: 'EDIT_PIN_REQUIRED',
+              error: 'Esta aula está protegida. Ingresa la clave de edición para eliminarla.',
+            });
+            return;
+          }
+        }
+      }
       await redisCommand(['DEL', `${AULA_PREFIX}${id}`]);
       const index = await readIndex();
       const next = index.filter((item) => item.id !== id);

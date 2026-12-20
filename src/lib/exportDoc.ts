@@ -17,17 +17,22 @@ import {
 } from 'docx';
 import JSZip from 'jszip';
 import type { ClassroomConfig, StudentRecord } from '../types';
-import { NOTA_LABELS, SEDE_DISPLAY_LABELS, getViveConMulti } from './templates';
+import {
+  NOTA_LABELS,
+  formatTutorSignature,
+  getSedeAndTurno,
+  getViveConMulti,
+} from './templates';
 import { mapAreasToOfficialRows } from './phraseBank';
 
 // A4 Portrait: 210mm x 297mm = 11906 x 16838 twips (DXA)
-// Margins: left/right 680 twips (~1.2cm), top 540 twips (~0.95cm), bottom 480 twips (~0.85cm)
+// Safe print margins for official acts: left/right 720 twips (~1.27cm), top 560 twips (~0.99cm), bottom 520 twips (~0.92cm)
 const PAGE_WIDTH = 11906;
 const PAGE_HEIGHT = 16838;
-const MARGIN_X = 680;
-const MARGIN_TOP = 520;
-const MARGIN_BOTTOM = 460;
-const CONTENT_WIDTH = PAGE_WIDTH - MARGIN_X * 2; // 10546 twips
+const MARGIN_X = 720;
+const MARGIN_TOP = 560;
+const MARGIN_BOTTOM = 520;
+const CONTENT_WIDTH = PAGE_WIDTH - MARGIN_X * 2; // 10466 twips
 
 const FONT = 'Arial';
 const CREST_URL = '/assets/aistudio/INSIGNIA_db8811a1.png';
@@ -92,14 +97,15 @@ async function loadCrestBytes(): Promise<Uint8Array | null> {
 
 function run(
   text: string,
-  opts?: { bold?: boolean; size?: number; color?: string }
+  opts?: { bold?: boolean; size?: number; color?: string; noProof?: boolean }
 ): TextRun {
   return new TextRun({
     text: String(text ?? ''),
     font: FONT,
-    size: opts?.size ?? 16, // 8pt default
+    size: Math.round(opts?.size ?? 16), // integer half-points required by OOXML
     bold: opts?.bold ?? false,
     color: opts?.color ?? '000000',
+    noProof: opts?.noProof ?? true,
   });
 }
 
@@ -110,15 +116,17 @@ function para(
     spaceBefore?: number;
     spaceAfter?: number;
     line?: number;
+    keepNext?: boolean;
   }
 ): Paragraph {
   return new Paragraph({
     children,
     alignment: opts?.align ?? AlignmentType.LEFT,
+    keepNext: opts?.keepNext,
     spacing: {
       before: opts?.spaceBefore ?? 0,
       after: opts?.spaceAfter ?? 0,
-      line: opts?.line ?? 220,
+      line: opts?.line ?? 215,
     },
   });
 }
@@ -133,29 +141,31 @@ function multiLineParagraphs(text: string, size = 16): Paragraph[] {
   }
   return lines.map((line, idx) =>
     para([run(line, { size })], {
-      spaceAfter: idx < lines.length - 1 ? 25 : 0,
-      line: 215,
+      spaceAfter: idx < lines.length - 1 ? 22 : 0,
+      line: 210,
     })
   );
 }
 
-function sectionHeader(text: string, spaceBefore = 135): Paragraph {
+function sectionHeader(text: string, spaceBefore = 120): Paragraph {
   return para([run(text, { bold: true, size: 18 })], {
     spaceBefore,
-    spaceAfter: 50,
-    line: 220,
+    spaceAfter: 45,
+    line: 215,
+    keepNext: true,
   });
 }
 
-function boxLabel(text: string, spaceBefore = 75): Paragraph {
-  return para([run(text, { size: 16 })], {
+function boxLabel(text: string, spaceBefore = 70): Paragraph {
+  return para([run(text, { size: 15 })], {
     spaceBefore,
-    spaceAfter: 30,
-    line: 210,
+    spaceAfter: 25,
+    line: 205,
+    keepNext: true,
   });
 }
 
-function borderedBox(text: string, minHeightDxa = 680): Table {
+function borderedBox(text: string, minHeightDxa = 620): Table {
   return new Table({
     width: { size: CONTENT_WIDTH, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
@@ -163,6 +173,7 @@ function borderedBox(text: string, minHeightDxa = 680): Table {
     borders: TABLE_BORDERS,
     rows: [
       new TableRow({
+        cantSplit: true,
         height: { value: minHeightDxa, rule: 'atLeast' },
         children: [
           new TableCell({
@@ -170,7 +181,7 @@ function borderedBox(text: string, minHeightDxa = 680): Table {
             borders: ALL_SOLID_BORDERS,
             margins: CELL_MARGIN_BOX,
             verticalAlign: VerticalAlign.TOP,
-            children: multiLineParagraphs(text, 16),
+            children: multiLineParagraphs(text, 15),
           }),
         ],
       }),
@@ -179,13 +190,13 @@ function borderedBox(text: string, minHeightDxa = 680): Table {
 }
 
 function buildMineduHeader(): Table {
-  const c1 = 2953; // 28%
-  const c2 = 5589; // 53%
-  const c3 = CONTENT_WIDTH - c1 - c2; // 2004 (19%)
+  const c1 = 2930; // ~28%
+  const c2 = 5556; // ~53%
+  const c3 = CONTENT_WIDTH - c1 - c2; // 1980 (~19%)
 
   // Nested PERÚ | Ministerio de Educación badge
-  const badgeLeft = 1040;
-  const badgeRight = 1720;
+  const badgeLeft = 1000;
+  const badgeRight = 1690;
   const peruBadge = new Table({
     width: { size: badgeLeft + badgeRight, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
@@ -193,14 +204,15 @@ function buildMineduHeader(): Table {
     borders: TABLE_NO_BORDERS,
     rows: [
       new TableRow({
-        height: { value: 520, rule: 'atLeast' },
+        cantSplit: true,
+        height: { value: 500, rule: 'atLeast' },
         children: [
           new TableCell({
             width: { size: badgeLeft, type: WidthType.DXA },
             borders: ALL_NO_BORDERS,
             shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'DC2626' },
             verticalAlign: VerticalAlign.CENTER,
-            margins: { top: 40, bottom: 40, left: 60, right: 60 },
+            margins: { top: 40, bottom: 40, left: 50, right: 50 },
             children: [
               para([run('PERÚ', { bold: true, size: 17, color: 'FFFFFF' })], {
                 align: AlignmentType.CENTER,
@@ -213,7 +225,7 @@ function buildMineduHeader(): Table {
             borders: ALL_NO_BORDERS,
             shading: { type: ShadingType.CLEAR, color: 'auto', fill: '64748B' },
             verticalAlign: VerticalAlign.CENTER,
-            margins: { top: 35, bottom: 35, left: 85, right: 60 },
+            margins: { top: 35, bottom: 35, left: 80, right: 50 },
             children: [
               para([run('Ministerio', { size: 15, color: 'FFFFFF' })], {
                 line: 175,
@@ -235,19 +247,20 @@ function buildMineduHeader(): Table {
     borders: TABLE_BORDERS,
     rows: [
       new TableRow({
+        cantSplit: true,
         children: [
           new TableCell({
             width: { size: c1, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
             verticalAlign: VerticalAlign.CENTER,
-            margins: { top: 55, bottom: 55, left: 80, right: 80 },
+            margins: { top: 50, bottom: 50, left: 80, right: 80 },
             children: [peruBadge],
           }),
           new TableCell({
             width: { size: c2, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
             verticalAlign: VerticalAlign.CENTER,
-            margins: { top: 50, bottom: 50, left: 100, right: 100 },
+            margins: { top: 45, bottom: 45, left: 95, right: 95 },
             children: [
               para([run('NORMA TÉCNICA', { bold: true, size: 16 })], {
                 align: AlignmentType.CENTER,
@@ -258,22 +271,22 @@ function buildMineduHeader(): Table {
                 [
                   run(
                     'NORMA TÉCNICA QUE REGULA EL AÑO ESCOLAR 2027 EN LAS INSTITUCIONES Y PROGRAMAS EDUCATIVOS PÚBLICOS Y PRIVADOS DE LA EDUCACIÓN BÁSICA',
-                    { size: 12.5 }
+                    { size: 13 }
                   ),
                 ],
-                { align: AlignmentType.CENTER, line: 170 }
+                { align: AlignmentType.CENTER, line: 175 }
               ),
             ],
           }),
           new TableCell({
             width: { size: c3, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
-            verticalAlign: VerticalAlign.TOP,
-            margins: { top: 50, bottom: 50, left: 80, right: 80 },
+            verticalAlign: VerticalAlign.CENTER,
+            margins: { top: 45, bottom: 45, left: 70, right: 70 },
             children: [
               para([run('Código', { bold: true, size: 15 })], {
                 align: AlignmentType.CENTER,
-                spaceAfter: 60,
+                spaceAfter: 40,
                 line: 185,
               }),
               para([run('-', { size: 17 })], {
@@ -319,31 +332,32 @@ function buildTitleBanner(config: ClassroomConfig, crestBytes: Uint8Array | null
     borders: TABLE_NO_BORDERS,
     rows: [
       new TableRow({
+        cantSplit: true,
         children: [
           new TableCell({
             width: { size: sideW, type: WidthType.DXA },
             borders: ALL_NO_BORDERS,
             verticalAlign: VerticalAlign.CENTER,
-            margins: { top: 80, bottom: 40, left: 0, right: 120 },
+            margins: { top: 75, bottom: 35, left: 0, right: 110 },
             children: crestChildren,
           }),
           new TableCell({
             width: { size: midW, type: WidthType.DXA },
             borders: ALL_NO_BORDERS,
             verticalAlign: VerticalAlign.CENTER,
-            margins: { top: 80, bottom: 40, left: 40, right: 40 },
+            margins: { top: 75, bottom: 35, left: 40, right: 40 },
             children: [
-              para([run('ANEXO N° 3', { bold: true, size: 21 })], {
+              para([run('ANEXO N.° 3', { bold: true, size: 21 })], {
                 align: AlignmentType.CENTER,
                 spaceAfter: 20,
-                line: 230,
+                line: 225,
               }),
               para(
-                [run('FICHA DE TRAYECTORIA EDUCATIVA DEL ESTUDIANTE', { bold: true, size: 21 })],
+                [run('FICHA DE TRAYECTORIA EDUCATIVA DEL ESTUDIANTE', { bold: true, size: 20 })],
                 {
                   align: AlignmentType.CENTER,
-                  spaceAfter: 25,
-                  line: 230,
+                  spaceAfter: 22,
+                  line: 220,
                 }
               ),
               para(
@@ -355,7 +369,7 @@ function buildTitleBanner(config: ClassroomConfig, crestBytes: Uint8Array | null
                 ],
                 {
                   align: AlignmentType.CENTER,
-                  line: 215,
+                  line: 210,
                 }
               ),
             ],
@@ -372,16 +386,16 @@ function buildTitleBanner(config: ClassroomConfig, crestBytes: Uint8Array | null
 }
 
 function altCell(label: string, selected: boolean, width: number): TableCell {
-  const runs: TextRun[] = [run(label, { size: 15.5 })];
+  const runs: TextRun[] = [run(label, { size: 15 })];
   if (selected) {
-    runs.push(run('   X', { bold: true, size: 18 }));
+    runs.push(run('   X', { bold: true, size: 17 }));
   }
   return new TableCell({
     width: { size: width, type: WidthType.DXA },
     borders: ALL_SOLID_BORDERS,
     verticalAlign: VerticalAlign.TOP,
     margins: CELL_MARGIN_COMPACT,
-    children: [para(runs, { line: 205 })],
+    children: [para(runs, { line: 200 })],
   });
 }
 
@@ -392,9 +406,9 @@ function freqCell(selected: boolean, width: number): TableCell {
     verticalAlign: VerticalAlign.CENTER,
     margins: CELL_MARGIN_TINY,
     children: [
-      para([run(selected ? 'X' : ' ', { bold: true, size: 18 })], {
+      para([run(selected ? 'X' : ' ', { bold: true, size: 17 })], {
         align: AlignmentType.CENTER,
-        line: 200,
+        line: 195,
       }),
     ],
   });
@@ -406,16 +420,18 @@ function buildStudentChildren(
   crestBytes: Uint8Array | null,
   includeTrailingPageBreak: boolean
 ): (Paragraph | Table)[] {
-  const tutor = config.tutor.trim() || '_______________________________';
-  const sedeLabel = SEDE_DISPLAY_LABELS[config.sede] || config.sede;
+  const tutorSig = formatTutorSignature(config.tutor);
+  const sedeInfo = getSedeAndTurno(config.sede);
+  const sedeLabel = sedeInfo.displayLabel;
   const viveMulti = getViveConMulti(student);
 
   // Section I column widths
-  const s1L = 4535;
+  const s1L = 4480;
   const s1R = CONTENT_WIDTH - s1L;
 
   const sectionIRow = (label: string, value: string, boldValue = false) =>
     new TableRow({
+      cantSplit: true,
       children: [
         new TableCell({
           width: { size: s1L, type: WidthType.DXA },
@@ -423,7 +439,7 @@ function buildStudentChildren(
           shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F1F5F9' },
           margins: CELL_MARGIN_COMPACT,
           verticalAlign: VerticalAlign.CENTER,
-          children: [para([run(`•  ${label}`, { size: 15.5 })], { line: 205 })],
+          children: [para([run(`•  ${label}`, { size: 15 })], { line: 200 })],
         }),
         new TableCell({
           width: { size: s1R, type: WidthType.DXA },
@@ -467,6 +483,7 @@ function buildStudentChildren(
     rows: [
       new TableRow({
         tableHeader: true,
+        cantSplit: true,
         children: [
           new TableCell({
             width: { size: s2Item, type: WidthType.DXA },
@@ -505,14 +522,15 @@ function buildStudentChildren(
         ],
       }),
       new TableRow({
+        cantSplit: true,
         children: [
           new TableCell({
             width: { size: s2Item, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
             margins: CELL_MARGIN_COMPACT,
             children: [
-              para([run('El estudiante vive con (marque una o más alternativas)', { size: 15.5 })], {
-                line: 205,
+              para([run('El estudiante vive con (marque una o más alternativas)', { size: 15 })], {
+                line: 200,
               }),
             ],
           }),
@@ -523,11 +541,12 @@ function buildStudentChildren(
             width: { size: s2Obs, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
             margins: CELL_MARGIN_COMPACT,
-            children: [para([run(student.viveConObs || ' ', { size: 15 })], { line: 200 })],
+            children: [para([run(student.viveConObs || ' ', { size: 14 })], { line: 195 })],
           }),
         ],
       }),
       new TableRow({
+        cantSplit: true,
         children: [
           new TableCell({
             width: { size: s2Item, type: WidthType.DXA },
@@ -537,10 +556,10 @@ function buildStudentChildren(
               para(
                 [
                   run('La familia participa de las actividades del aula/ la escuela (marque sólo una)', {
-                    size: 15.5,
+                    size: 15,
                   }),
                 ],
-                { line: 205 }
+                { line: 200 }
               ),
             ],
           }),
@@ -551,11 +570,12 @@ function buildStudentChildren(
             width: { size: s2Obs, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
             margins: CELL_MARGIN_COMPACT,
-            children: [para([run(student.participacionObs || ' ', { size: 15 })], { line: 200 })],
+            children: [para([run(student.participacionObs || ' ', { size: 14 })], { line: 195 })],
           }),
         ],
       }),
       new TableRow({
+        cantSplit: true,
         children: [
           new TableCell({
             width: { size: s2Item, type: WidthType.DXA },
@@ -565,10 +585,10 @@ function buildStudentChildren(
               para(
                 [
                   run('Existe una comunicación fluida entre el docente y la familia (marque sólo una)', {
-                    size: 15.5,
+                    size: 15,
                   }),
                 ],
-                { line: 205 }
+                { line: 200 }
               ),
             ],
           }),
@@ -579,11 +599,12 @@ function buildStudentChildren(
             width: { size: s2Obs, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
             margins: CELL_MARGIN_COMPACT,
-            children: [para([run(student.comunicacionObs || ' ', { size: 15 })], { line: 200 })],
+            children: [para([run(student.comunicacionObs || ' ', { size: 14 })], { line: 195 })],
           }),
         ],
       }),
       new TableRow({
+        cantSplit: true,
         children: [
           new TableCell({
             width: { size: s2Item, type: WidthType.DXA },
@@ -594,10 +615,10 @@ function buildStudentChildren(
                 [
                   run(
                     'La situación familiar ha afectado el desenvolvimiento del estudiante en la escuela (marque sólo una)',
-                    { size: 15.5 }
+                    { size: 15 }
                   ),
                 ],
-                { line: 205 }
+                { line: 200 }
               ),
             ],
           }),
@@ -617,11 +638,12 @@ function buildStudentChildren(
             width: { size: s2Obs, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
             margins: CELL_MARGIN_COMPACT,
-            children: [para([run(student.situacionAfectaObs || ' ', { size: 15 })], { line: 200 })],
+            children: [para([run(student.situacionAfectaObs || ' ', { size: 14 })], { line: 195 })],
           }),
         ],
       }),
       new TableRow({
+        cantSplit: true,
         children: [
           new TableCell({
             width: { size: s2Item, type: WidthType.DXA },
@@ -632,10 +654,10 @@ function buildStudentChildren(
                 [
                   run(
                     'La familia brinda apoyo específico al estudiante en relación a su aprendizaje y su comportamiento (marque sólo una)',
-                    { size: 15.5 }
+                    { size: 15 }
                   ),
                 ],
-                { line: 205 }
+                { line: 200 }
               ),
             ],
           }),
@@ -646,21 +668,18 @@ function buildStudentChildren(
             width: { size: s2Obs, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
             margins: CELL_MARGIN_COMPACT,
-            children: [para([run(student.apoyoFamiliaObs || ' ', { size: 15 })], { line: 200 })],
+            children: [para([run(student.apoyoFamiliaObs || ' ', { size: 14 })], { line: 195 })],
           }),
         ],
       }),
     ],
   });
 
-  // Section IV — Áreas
-  const s4L = 3058;
+  // Section IV — Áreas (always renders the 8 official MINEDU rows mapped from CNEB areas)
+  const s4L = 2980;
   const s4R = CONTENT_WIDTH - s4L;
-  const compactAreas = config.areasSeleccionadas.length > 9;
-  const areaFont = compactAreas ? 14.5 : 15.5;
-  const areaMargin = compactAreas
-    ? { top: 28, bottom: 28, left: 65, right: 65 }
-    : CELL_MARGIN_COMPACT;
+  const areaFont = 14;
+  const areaMargin = { top: 26, bottom: 26, left: 65, right: 65 };
 
   const sectionIVTable = new Table({
     width: { size: CONTENT_WIDTH, type: WidthType.DXA },
@@ -670,6 +689,7 @@ function buildStudentChildren(
     rows: [
       new TableRow({
         tableHeader: true,
+        cantSplit: true,
         children: [
           new TableCell({
             width: { size: s4L, type: WidthType.DXA },
@@ -677,7 +697,7 @@ function buildStudentChildren(
             margins: areaMargin,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('Áreas', { bold: true, size: 16 })], { align: AlignmentType.CENTER }),
+              para([run('Áreas', { bold: true, size: 15 })], { align: AlignmentType.CENTER }),
             ],
           }),
           new TableCell({
@@ -686,7 +706,7 @@ function buildStudentChildren(
             margins: areaMargin,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('Calificación y descripción de los logros obtenidos', { bold: true, size: 16 })], {
+              para([run('Calificación y descripción de los logros obtenidos', { bold: true, size: 15 })], {
                 align: AlignmentType.CENTER,
               }),
             ],
@@ -708,20 +728,21 @@ function buildStudentChildren(
                 }
                 parts.push(run(line.text, { size: areaFont }));
                 return para(parts, {
-                  spaceAfter: i < row.contentLines.length - 1 ? 30 : 0,
-                  line: 190,
+                  spaceAfter: i < row.contentLines.length - 1 ? 22 : 0,
+                  line: 185,
                 });
               })
             : [para([run(' ', { size: areaFont })])];
 
         return new TableRow({
+          cantSplit: true,
           children: [
             new TableCell({
               width: { size: s4L, type: WidthType.DXA },
               borders: ALL_SOLID_BORDERS,
               margins: areaMargin,
               verticalAlign: VerticalAlign.CENTER,
-              children: [para([run(row.label, { bold: true, size: areaFont })], { line: 195 })],
+              children: [para([run(row.label, { bold: true, size: areaFont })], { line: 190 })],
             }),
             new TableCell({
               width: { size: s4R, type: WidthType.DXA },
@@ -747,13 +768,14 @@ function buildStudentChildren(
     obs: string
   ) =>
     new TableRow({
+      cantSplit: true,
       children: [
         new TableCell({
           width: { size: s5Item, type: WidthType.DXA },
           borders: ALL_SOLID_BORDERS,
           margins: CELL_MARGIN_TINY,
           verticalAlign: VerticalAlign.CENTER,
-          children: [para([run(itemText, { size: 15 })], { line: 195 })],
+          children: [para([run(itemText, { size: 14 })], { line: 190 })],
         }),
         freqCell(selected === 'Siempre', s5Freq),
         freqCell(selected === 'Ocasionalmente', s5Freq),
@@ -763,7 +785,7 @@ function buildStudentChildren(
           borders: ALL_SOLID_BORDERS,
           margins: CELL_MARGIN_TINY,
           verticalAlign: VerticalAlign.CENTER,
-          children: [para([run(obs || ' ', { size: 14.5 })], { line: 195 })],
+          children: [para([run(obs || ' ', { size: 14 })], { line: 190 })],
         }),
       ],
     });
@@ -776,6 +798,7 @@ function buildStudentChildren(
     rows: [
       new TableRow({
         tableHeader: true,
+        cantSplit: true,
         children: [
           new TableCell({
             width: { size: s5Item, type: WidthType.DXA },
@@ -784,7 +807,7 @@ function buildStudentChildren(
             margins: CELL_MARGIN_TINY,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('ÍTEMS', { bold: true, size: 15.5 })], { align: AlignmentType.CENTER }),
+              para([run('ÍTEMS', { bold: true, size: 15 })], { align: AlignmentType.CENTER }),
             ],
           }),
           new TableCell({
@@ -794,7 +817,7 @@ function buildStudentChildren(
             margins: CELL_MARGIN_TINY,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('Alternativas', { bold: true, size: 15.5 })], {
+              para([run('Alternativas', { bold: true, size: 15 })], {
                 align: AlignmentType.CENTER,
               }),
             ],
@@ -806,7 +829,7 @@ function buildStudentChildren(
             margins: CELL_MARGIN_TINY,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('Describa brevemente', { bold: true, size: 15.5 })], {
+              para([run('Describa brevemente', { bold: true, size: 15 })], {
                 align: AlignmentType.CENTER,
               }),
             ],
@@ -815,6 +838,7 @@ function buildStudentChildren(
       }),
       new TableRow({
         tableHeader: true,
+        cantSplit: true,
         children: [
           new TableCell({
             width: { size: s5Freq, type: WidthType.DXA },
@@ -822,7 +846,7 @@ function buildStudentChildren(
             margins: CELL_MARGIN_TINY,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('Siempre', { bold: true, size: 14.5 })], { align: AlignmentType.CENTER }),
+              para([run('Siempre', { bold: true, size: 14 })], { align: AlignmentType.CENTER }),
             ],
           }),
           new TableCell({
@@ -831,7 +855,7 @@ function buildStudentChildren(
             margins: CELL_MARGIN_TINY,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('Ocasionalmente', { bold: true, size: 14.5 })], {
+              para([run('Ocasionalmente', { bold: true, size: 14 })], {
                 align: AlignmentType.CENTER,
               }),
             ],
@@ -842,7 +866,7 @@ function buildStudentChildren(
             margins: CELL_MARGIN_TINY,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('Casi Nunca', { bold: true, size: 14.5 })], {
+              para([run('Casi Nunca', { bold: true, size: 14 })], {
                 align: AlignmentType.CENTER,
               }),
             ],
@@ -878,6 +902,7 @@ function buildStudentChildren(
     rows: [
       new TableRow({
         tableHeader: true,
+        cantSplit: true,
         children: [
           new TableCell({
             width: { size: s6L, type: WidthType.DXA },
@@ -885,7 +910,7 @@ function buildStudentChildren(
             margins: CELL_MARGIN_TINY,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('Nota obtenida', { bold: true, size: 15.5 })], {
+              para([run('Nota obtenida', { bold: true, size: 15 })], {
                 align: AlignmentType.CENTER,
               }),
             ],
@@ -896,7 +921,7 @@ function buildStudentChildren(
             margins: CELL_MARGIN_TINY,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('Descripción', { bold: true, size: 15.5 })], {
+              para([run('Descripción', { bold: true, size: 15 })], {
                 align: AlignmentType.CENTER,
               }),
             ],
@@ -904,18 +929,19 @@ function buildStudentChildren(
         ],
       }),
       new TableRow({
+        cantSplit: true,
         children: [
           new TableCell({
             width: { size: s6L, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
-            margins: { top: 75, bottom: 75, left: 75, right: 75 },
+            margins: { top: 60, bottom: 60, left: 70, right: 70 },
             verticalAlign: VerticalAlign.CENTER,
             children: [
               para(
                 [
                   run(
                     `${student.conductaNota}${student.conductaPuntaje ? ` (${student.conductaPuntaje}/20)` : ''}`,
-                    { bold: true, size: 17 }
+                    { bold: true, size: 16 }
                   ),
                 ],
                 { align: AlignmentType.CENTER }
@@ -925,9 +951,9 @@ function buildStudentChildren(
           new TableCell({
             width: { size: s6R, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
-            margins: { top: 75, bottom: 75, left: 90, right: 90 },
+            margins: { top: 60, bottom: 60, left: 85, right: 85 },
             verticalAlign: VerticalAlign.CENTER,
-            children: [para([run(student.conductaDescripcion || ' ', { size: 15.5 })], { line: 205 })],
+            children: [para([run(student.conductaDescripcion || ' ', { size: 15 })], { line: 195 })],
           }),
         ],
       }),
@@ -935,7 +961,7 @@ function buildStudentChildren(
   });
 
   // Signature + footer table on Page 2
-  const sigW = 5200;
+  const sigW = 5500;
   const footW = CONTENT_WIDTH - sigW;
   const signatureTable = new Table({
     width: { size: CONTENT_WIDTH, type: WidthType.DXA },
@@ -944,24 +970,25 @@ function buildStudentChildren(
     borders: TABLE_NO_BORDERS,
     rows: [
       new TableRow({
+        cantSplit: true,
         children: [
           new TableCell({
             width: { size: sigW, type: WidthType.DXA },
             borders: ALL_NO_BORDERS,
-            margins: { top: 320, bottom: 0, left: 0, right: 0 },
+            margins: { top: 240, bottom: 0, left: 0, right: 0 },
             children: [
-              para([run('__________________________________________', { size: 15.5 })], {
-                align: AlignmentType.CENTER,
-                line: 195,
-              }),
-              para([run(`Prof. ${tutor}`, { bold: true, size: 16 })], {
-                align: AlignmentType.CENTER,
-                spaceBefore: 20,
-                line: 195,
-              }),
-              para([run(`${config.grado} “${config.seccion}” · ${sedeLabel}`, { size: 14.5, color: '334155' })], {
+              para([run('__________________________________________', { size: 15 })], {
                 align: AlignmentType.CENTER,
                 line: 190,
+              }),
+              para([run(tutorSig.displayLine, { bold: true, size: 15 })], {
+                align: AlignmentType.CENTER,
+                spaceBefore: 18,
+                line: 190,
+              }),
+              para([run(`${config.grado} “${config.seccion}” · ${sedeLabel}`, { size: 14, color: '334155' })], {
+                align: AlignmentType.CENTER,
+                line: 185,
               }),
             ],
           }),
@@ -969,11 +996,11 @@ function buildStudentChildren(
             width: { size: footW, type: WidthType.DXA },
             borders: ALL_NO_BORDERS,
             verticalAlign: VerticalAlign.BOTTOM,
-            margins: { top: 320, bottom: 0, left: 0, right: 0 },
+            margins: { top: 240, bottom: 0, left: 0, right: 0 },
             children: [
-              para([run('Página 2 de 2 · I.E.E. “San Ramón”', { size: 14.5, color: '475569' })], {
+              para([run('Página 2 de 2 · I.E.E. “San Ramón”', { size: 14, color: '475569' })], {
                 align: AlignmentType.RIGHT,
-                line: 190,
+                line: 185,
               }),
             ],
           }),
@@ -990,38 +1017,38 @@ function buildStudentChildren(
       [
         run(
           'La presente ficha consigna información sobre tu estudiante respecto de su trayectoria en el año anterior.',
-          { size: 16 }
+          { size: 15 }
         ),
       ],
-      { spaceBefore: 35, spaceAfter: 65, line: 210 }
+      { spaceBefore: 30, spaceAfter: 55, line: 205 }
     ),
 
-    sectionHeader('I.    DATOS GENERALES', 70),
+    sectionHeader('I.    DATOS GENERALES', 60),
     sectionITable,
 
-    sectionHeader('II.   ESTUDIANTE Y FAMILIA', 145),
+    sectionHeader('II.   ESTUDIANTE Y FAMILIA', 120),
     sectionIITable,
 
-    sectionHeader('III.  ESTUDIANTE', 145),
-    boxLabel('Fortalezas, cualidades o intereses destacados durante el año escolar', 35),
-    borderedBox(student.fortalezas, 780),
+    sectionHeader('III.  ESTUDIANTE', 120),
+    boxLabel('Fortalezas, cualidades o intereses destacados durante el año escolar', 30),
+    borderedBox(student.fortalezas, 720),
 
     boxLabel(
       'Debilidades, limitaciones, o necesidades (emocionales, físicas u otras) identificadas en el estudiante',
-      95
+      80
     ),
-    borderedBox(student.debilidades, 780),
+    borderedBox(student.debilidades, 720),
 
     boxLabel(
       'Descripción de la relación del estudiante con sus compañeros en el aula, los recreos, y otras actividades.',
-      95
+      80
     ),
-    borderedBox(student.relacionCompaneros, 720),
+    borderedBox(student.relacionCompaneros, 660),
 
-    para([run('Página 1 de 2 · Anexo N.° 3 — I.E.E. “San Ramón”', { size: 14.5, color: '475569' })], {
+    para([run('Página 1 de 2 · Anexo N.° 3 — I.E.E. “San Ramón”', { size: 14, color: '475569' })], {
       align: AlignmentType.RIGHT,
-      spaceBefore: 160,
-      line: 190,
+      spaceBefore: 140,
+      line: 185,
     }),
 
     // Salto de página exacto a la Página 2
@@ -1030,31 +1057,31 @@ function buildStudentChildren(
     // ===== PÁGINA 2 DE 2 =====
     buildMineduHeader(),
 
-    sectionHeader('IV.   ESTUDIANTE Y APRENDIZAJE', 110),
+    sectionHeader('IV.   ESTUDIANTE Y APRENDIZAJE', 95),
     para(
       [
-        run('Avance del estudiante en sus aprendizajes (Comprensión lectora: ', { size: 15.5 }),
-        run(student.comprensionLectora, { bold: true, size: 15.5 }),
-        run(')', { size: 15.5 }),
+        run('Avance del estudiante en sus aprendizajes (Comprensión lectora: ', { size: 15 }),
+        run(student.comprensionLectora, { bold: true, size: 15 }),
+        run(')', { size: 15 }),
       ],
-      { spaceAfter: 45, line: 200 }
+      { spaceAfter: 35, line: 195, keepNext: true }
     ),
     sectionIVTable,
 
-    sectionHeader('V.    REPORTE DE ASISTENCIA Y PUNTUALIDAD', 120),
+    sectionHeader('V.    REPORTE DE ASISTENCIA Y PUNTUALIDAD', 100),
     sectionVTable,
 
-    sectionHeader('VI.   NOTA DE CONDUCTA', 120),
+    sectionHeader('VI.   NOTA DE CONDUCTA', 100),
     sectionVITable,
 
-    sectionHeader('VII.  BARRERAS Y APOYOS EDUCATIVOS', 120),
-    boxLabel('Barrera educativa que enfrenta el estudiante (describir)', 30),
-    borderedBox(student.barreraEducativa, 560),
-    boxLabel('Apoyo educativo que requiere el estudiante (describir)', 75),
-    borderedBox(student.apoyoRequerido, 560),
+    sectionHeader('VII.  BARRERAS Y APOYOS EDUCATIVOS', 100),
+    boxLabel('Barrera educativa que enfrenta el estudiante (describir)', 25),
+    borderedBox(student.barreraEducativa, 480),
+    boxLabel('Apoyo educativo que requiere el estudiante (describir)', 60),
+    borderedBox(student.apoyoRequerido, 480),
 
-    sectionHeader('VIII. RECOMENDACIONES PARA EL NUEVO GRADO', 120),
-    borderedBox(student.recomendaciones, 640),
+    sectionHeader('VIII. RECOMENDACIONES PARA EL NUEVO GRADO', 100),
+    borderedBox(student.recomendaciones, 540),
 
     signatureTable,
   ];

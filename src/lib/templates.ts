@@ -24,6 +24,62 @@ export const SEDE_DISPLAY_LABELS: Record<SedeColegio, string> = {
   'Turno Tarde Chontapaccha': 'Turno Tarde Chontapaccha',
 };
 
+export function getSedeAndTurno(sede: SedeColegio): {
+  sedeName: string;
+  turno: string;
+  displayLabel: string;
+} {
+  if (sede === 'Sede La Recoleta') {
+    return {
+      sedeName: 'Sede La Recoleta',
+      turno: 'Mañana',
+      displayLabel: 'Sede La Recoleta · Turno Mañana',
+    };
+  }
+  if (sede === 'Turno Tarde Chontapaccha') {
+    return {
+      sedeName: 'Local Chontapaccha',
+      turno: 'Tarde',
+      displayLabel: 'Local Chontapaccha · Turno Tarde',
+    };
+  }
+  return {
+    sedeName: 'Local Chontapaccha',
+    turno: 'Mañana',
+    displayLabel: 'Local Chontapaccha · Turno Mañana',
+  };
+}
+
+export function formatTutorSignature(rawTutor: string): {
+  hasName: boolean;
+  displayLine: string;
+  cleanName: string;
+} {
+  const clean = String(rawTutor || '').trim().replace(/\s+/g, ' ');
+  if (!clean) {
+    return {
+      hasName: false,
+      displayLine: 'Prof. ___________________________',
+      cleanName: '',
+    };
+  }
+  const hasPrefix = /^(prof\.?|lic\.?|mg\.?|mag\.?|dr\.?|dra\.?|doc\.?|tutor(a)?)\s+/i.test(clean);
+  return {
+    hasName: true,
+    displayLine: hasPrefix ? clean : `Prof. ${clean}`,
+    cleanName: clean,
+  };
+}
+
+export function matchesLocalBackupFilter(
+  sede: SedeColegio,
+  filter: 'Chontapaccha' | 'La Recoleta' | 'Todas'
+): boolean {
+  if (filter === 'Todas') return true;
+  if (filter === 'La Recoleta') return sede === 'Sede La Recoleta';
+  return sede === 'Sede Chontapaccha' || sede === 'Turno Tarde Chontapaccha';
+}
+
 /**
  * Población Estudiantil Año Escolar 2026 — I.E.E. "San Ramón" (Cajamarca, agosto 2026)
  * Total: 80 secciones · 2,516 estudiantes

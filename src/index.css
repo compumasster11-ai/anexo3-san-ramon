@@ -60,7 +60,7 @@
 @media print {
   @page {
     size: A4 portrait;
-    margin: 0.9cm 1.1cm;
+    margin: 1cm 1.15cm;
   }
 
   html, body {
@@ -86,8 +86,8 @@
     break-after: page;
     font-family: Arial, Calibri, sans-serif;
     color: #000000;
-    font-size: 8.6pt;
-    line-height: 1.28;
+    font-size: 8.4pt;
+    line-height: 1.25;
     padding: 0;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
@@ -96,6 +96,18 @@
   .print-ficha-page:last-child {
     page-break-after: auto;
     break-after: auto;
+  }
+
+  .print-ficha-page table,
+  .print-ficha-page tr,
+  .print-keep-together {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-ficha-page h4 {
+    break-after: avoid;
+    page-break-after: avoid;
   }
 
   .print-ficha-sec {
