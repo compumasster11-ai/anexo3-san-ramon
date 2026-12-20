@@ -238,9 +238,10 @@ export default function App() {
     [status?.redisConnected, refreshAulas]
   );
 
-  // Debounced auto-save when classroom changes (paused during conflict)
+  // Debounced auto-save when classroom has students (avoids creating empty ghost aulas when browsing Step 1)
   useEffect(() => {
     if (!isDirty || conflictInfo) return;
+    if (classroom.students.length === 0) return;
     if (autosaveTimerRef.current) {
       window.clearTimeout(autosaveTimerRef.current);
     }
@@ -351,15 +352,59 @@ export default function App() {
     [status?.redisConnected]
   );
 
+  const handleUpdateGlobalPin = useCallback(
+    async (opts: { newPin?: string; clear?: boolean }): Promise<{ ok: boolean; error?: string }> => {
+      if (!status?.redisConnected) {
+        return { ok: false, error: 'Upstash Redis no está conectado.' };
+      }
+      try {
+        const res = await fetch('/api/security/pin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            currentPin: editPinRef.current,
+            newPin: opts.newPin,
+            clear: opts.clear,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          return { ok: false, error: data.error || 'No se pudo actualizar la clave general.' };
+        }
+        setStatus((prev) =>
+          prev ? { ...prev, globalPinConfigured: Boolean(data.globalPinConfigured) } : prev
+        );
+        if (opts.clear) {
+          setEditPin('');
+        } else if (opts.newPin) {
+          setEditPin(opts.newPin);
+        }
+        setSyncError(null);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Error de red al actualizar la clave general.' };
+      }
+    },
+    [status?.redisConnected]
+  );
+
   // Mutation helpers
   const updateConfig = (nextConfig: ClassroomConfig) => {
     setClassroom((prev) => {
       const nextId =
         prev.students.length === 0 ? slugifyClassroomId(nextConfig) : prev.id;
+      const switched = nextId !== prev.id;
+      const existingSummary = switched ? savedAulas.find((a) => a.id === nextId) : undefined;
+      if (switched) {
+        setConflictInfo(null);
+      }
       return {
         ...prev,
         id: nextId,
         config: nextConfig,
+        revision: switched ? existingSummary?.revision : prev.revision,
+        hasEditPin: switched ? Boolean(existingSummary?.hasEditPin) : prev.hasEditPin,
+        lastEditedBy: switched ? existingSummary?.lastEditedBy : prev.lastEditedBy,
         updatedAt: new Date().toISOString(),
       };
     });
@@ -827,6 +872,7 @@ export default function App() {
         onRefreshStatus={refreshStatus}
         onRefreshAulas={refreshAulas}
         onSaveNow={(opts) => saveToCloud(undefined, opts)}
+        onUpdateGlobalPin={handleUpdateGlobalPin}
         syncError={syncError}
         onLoadAula={handleLoadAula}
         onDeleteAula={handleDeleteAula}

@@ -15,6 +15,7 @@ const CRON_SECRET = (process.env.CRON_SECRET || '').trim();
 
 const INDEX_KEY = 'sanramon:aulas:index';
 const KEEPALIVE_KEY = 'sanramon:keepalive:last';
+const GLOBAL_PIN_KEY = 'sanramon:settings:editpin';
 const AULA_PREFIX = 'sanramon:aula:';
 const ID_PATTERN = /^[a-zA-Z0-9_-]{1,80}$/;
 
@@ -102,6 +103,38 @@ function verifyAulaPin(pin: string, storedHash?: string, storedSalt?: string): b
   } catch {
     return false;
   }
+}
+
+interface GlobalPinRecord {
+  hash: string;
+  salt: string;
+  updatedAt: string;
+}
+
+async function readGlobalPin(): Promise<GlobalPinRecord | null> {
+  if (!isRedisConfigured()) return null;
+  try {
+    const raw = await redisCommand<string | null>(['GET', GLOBAL_PIN_KEY]);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as GlobalPinRecord;
+    if (parsed && parsed.hash && parsed.salt) return parsed;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function getEffectivePin(
+  existing: StoredAulaRecord | null,
+  globalPin: GlobalPinRecord | null
+): { hash: string; salt: string; scope: 'aula' | 'global' } | null {
+  if (existing?.editPinHash && existing?.editPinSalt) {
+    return { hash: existing.editPinHash, salt: existing.editPinSalt, scope: 'aula' };
+  }
+  if (globalPin?.hash && globalPin?.salt) {
+    return { hash: globalPin.hash, salt: globalPin.salt, scope: 'global' };
+  }
+  return null;
 }
 
 function sanitizeAulaForClient(record: StoredAulaRecord) {
@@ -265,6 +298,7 @@ async function startServer(): Promise<void> {
     let redisConnected = false;
     let redisError: string | null = null;
     let lastKeepalive: { timestamp: string; source: string } | null = null;
+    let globalPinConfigured = false;
 
     if (configured) {
       try {
@@ -274,6 +308,8 @@ async function startServer(): Promise<void> {
         if (rawKeepalive) {
           lastKeepalive = JSON.parse(rawKeepalive);
         }
+        const gp = await readGlobalPin();
+        globalPinConfigured = Boolean(gp);
       } catch (err) {
         redisError = err instanceof Error ? err.message : 'Error de conexión con Upstash Redis';
       }
@@ -290,7 +326,66 @@ async function startServer(): Promise<void> {
       lastKeepalive,
       cronSecretConfigured: Boolean(CRON_SECRET),
       aiConfigured: Boolean((process.env.GEMINI_API_KEY || '').trim()),
+      globalPinConfigured,
     });
+  });
+
+  // Set, change, or remove global institutional edit PIN across all classrooms
+  app.post('/api/security/pin', async (req: Request, res: Response) => {
+    if (!isRedisConfigured()) {
+      res.status(503).json({
+        ok: false,
+        code: 'REDIS_NOT_CONFIGURED',
+        error: 'Upstash Redis no está configurado en el servidor.',
+      });
+      return;
+    }
+    const body = req.body as Record<string, unknown>;
+    const currentPin = getSafeString(body?.currentPin, 32).trim();
+    const newPin = getSafeString(body?.newPin, 32).trim();
+    const clear = body?.clear === true;
+
+    try {
+      const existingGlobal = await readGlobalPin();
+      if (existingGlobal) {
+        if (!verifyAulaPin(currentPin, existingGlobal.hash, existingGlobal.salt)) {
+          res.status(403).json({
+            ok: false,
+            code: 'EDIT_PIN_REQUIRED',
+            error: 'La clave actual es incorrecta. Ingresa la clave vigente para cambiarla o quitarla.',
+          });
+          return;
+        }
+      }
+
+      if (clear) {
+        await redisCommand(['DEL', GLOBAL_PIN_KEY]);
+        res.json({ ok: true, globalPinConfigured: false });
+        return;
+      }
+
+      if (newPin.length < 4 || newPin.length > 20) {
+        res.status(400).json({
+          ok: false,
+          error: 'La clave general debe tener entre 4 y 20 caracteres.',
+        });
+        return;
+      }
+
+      const hashed = hashAulaPin(newPin);
+      const record: GlobalPinRecord = {
+        hash: hashed.hash,
+        salt: hashed.salt,
+        updatedAt: new Date().toISOString(),
+      };
+      await redisCommand(['SET', GLOBAL_PIN_KEY, JSON.stringify(record)]);
+      res.json({ ok: true, globalPinConfigured: true });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'No se pudo actualizar la clave general.',
+      });
+    }
   });
 
   // cron-job.org keep-alive endpoint: wakes app server & keeps Upstash free-tier active
@@ -484,13 +579,18 @@ async function startServer(): Promise<void> {
         }
       }
 
-      // Check existing classroom edit PIN before allowing update
-      if (existing?.editPinHash && existing?.editPinSalt) {
-        if (!verifyAulaPin(editPin, existing.editPinHash, existing.editPinSalt)) {
+      // Check per-classroom PIN first, then global institutional PIN
+      const globalPin = await readGlobalPin();
+      const effectivePin = getEffectivePin(existing, globalPin);
+      if (effectivePin) {
+        if (!verifyAulaPin(editPin, effectivePin.hash, effectivePin.salt)) {
           res.status(403).json({
             ok: false,
             code: 'EDIT_PIN_REQUIRED',
-            error: 'Esta aula está protegida con clave de edición. Ingresa la clave del tutor para guardar cambios.',
+            error:
+              effectivePin.scope === 'global'
+                ? 'El sistema está protegido con clave general. Ingresa la clave para guardar cambios.'
+                : 'Esta aula está protegida con clave de edición. Ingresa la clave del tutor para guardar cambios.',
           });
           return;
         }
@@ -603,17 +703,27 @@ async function startServer(): Promise<void> {
     const headerPin = getSafeString(req.headers['x-aula-pin'], 32).trim();
     try {
       const existingRaw = await redisCommand<string | null>(['GET', `${AULA_PREFIX}${id}`]);
+      let existing: StoredAulaRecord | null = null;
       if (existingRaw) {
-        const existing = JSON.parse(existingRaw) as StoredAulaRecord;
-        if (existing?.editPinHash && existing?.editPinSalt) {
-          if (!verifyAulaPin(headerPin, existing.editPinHash, existing.editPinSalt)) {
-            res.status(403).json({
-              ok: false,
-              code: 'EDIT_PIN_REQUIRED',
-              error: 'Esta aula está protegida. Ingresa la clave de edición para eliminarla.',
-            });
-            return;
-          }
+        try {
+          existing = JSON.parse(existingRaw) as StoredAulaRecord;
+        } catch {
+          existing = null;
+        }
+      }
+      const globalPin = await readGlobalPin();
+      const effectivePin = getEffectivePin(existing, globalPin);
+      if (effectivePin) {
+        if (!verifyAulaPin(headerPin, effectivePin.hash, effectivePin.salt)) {
+          res.status(403).json({
+            ok: false,
+            code: 'EDIT_PIN_REQUIRED',
+            error:
+              effectivePin.scope === 'global'
+                ? 'El sistema está protegido con clave general. Ingresa la clave para eliminar esta aula.'
+                : 'Esta aula está protegida. Ingresa la clave de edición para eliminarla.',
+          });
+          return;
         }
       }
       await redisCommand(['DEL', `${AULA_PREFIX}${id}`]);

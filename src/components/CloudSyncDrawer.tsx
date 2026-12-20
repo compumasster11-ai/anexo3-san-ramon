@@ -40,6 +40,7 @@ interface CloudSyncDrawerProps {
   onRefreshStatus: () => Promise<void>;
   onRefreshAulas: () => Promise<void>;
   onSaveNow: (opts?: { newEditPin?: string; clearEditPin?: boolean; forceOverwrite?: boolean }) => Promise<boolean>;
+  onUpdateGlobalPin: (opts: { newPin?: string; clear?: boolean }) => Promise<{ ok: boolean; error?: string }>;
   syncError?: string | null;
   onLoadAula: (id: string) => Promise<void>;
   onDeleteAula: (id: string) => Promise<void>;
@@ -60,6 +61,7 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
   onRefreshStatus,
   onRefreshAulas,
   onSaveNow,
+  onUpdateGlobalPin,
   syncError,
   onLoadAula,
   onDeleteAula,
@@ -114,23 +116,42 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
     }
   };
 
-  const handleApplyPin = async () => {
+  const handleApplyPin = async (scope: 'aula' | 'global') => {
     const clean = newPinDraft.trim();
     if (clean.length < 4 || clean.length > 20) {
       setDrawerNotice('La clave debe tener entre 4 y 20 caracteres.');
       return;
     }
     setDrawerNotice(null);
+    if (scope === 'global') {
+      const res = await onUpdateGlobalPin({ newPin: clean });
+      if (res.ok) {
+        setNewPinDraft('');
+        setDrawerNotice('Clave general activada: ahora todas las aulas piden esta clave para guardar o eliminar.');
+      } else {
+        setDrawerNotice(res.error || 'No se pudo activar la clave general.');
+      }
+      return;
+    }
     const ok = await onSaveNow({ newEditPin: clean });
     if (ok) {
       onChangeEditPin(clean);
       setNewPinDraft('');
-      setDrawerNotice('Clave de edición guardada y aplicada para esta aula.');
+      setDrawerNotice('Clave de edición guardada solo para esta aula.');
     }
   };
 
-  const handleClearPin = async () => {
+  const handleClearPin = async (scope: 'aula' | 'global') => {
     setDrawerNotice(null);
+    if (scope === 'global') {
+      const res = await onUpdateGlobalPin({ clear: true });
+      if (res.ok) {
+        setDrawerNotice('Se desactivó la clave general de edición.');
+      } else {
+        setDrawerNotice(res.error || 'No se pudo quitar la clave general.');
+      }
+      return;
+    }
     const ok = await onSaveNow({ clearEditPin: true });
     if (ok) {
       onChangeEditPin('');
@@ -268,70 +289,113 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
                 </button>
               </div>
 
-              {/* Traceability / optional classroom edit PIN */}
-              {status?.redisConnected && (
-                <div className="rounded-lg border border-sky-200 bg-sky-50/60 p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0C4A6E]">
-                      {currentAula.hasEditPin ? (
-                        <Lock className="w-3.5 h-3.5 text-amber-700" />
-                      ) : (
-                        <LockOpen className="w-3.5 h-3.5 text-[#0369A1]" />
-                      )}
-                      Control de edición del aula
-                    </span>
-                    <span className="text-[11px] text-slate-600 tabular-nums">
-                      Rev. #{currentAula.revision || 1}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-600 leading-snug">
-                    {currentAula.hasEditPin
-                      ? 'Esta aula requiere clave para guardar o eliminar cambios en el enlace compartido.'
-                      : 'Opcional: asigna una clave de tutor para evitar sobrescrituras accidentales por otros usuarios.'}
-                  </p>
-                  {currentAula.hasEditPin && (
-                    <div className="space-y-1">
-                      <label className="block text-[11px] font-medium text-slate-700">
-                        Clave actual (para editar o eliminar)
-                      </label>
+              {/* Traceability / global or per-classroom edit PIN */}
+              {status?.redisConnected && (() => {
+                const isGlobalLocked = Boolean(status.globalPinConfigured);
+                const isAulaLocked = Boolean(currentAula.hasEditPin);
+                const isProtected = isGlobalLocked || isAulaLocked;
+                const lockScope: 'global' | 'aula' = isAulaLocked ? 'aula' : 'global';
+                return (
+                  <div className="rounded-lg border border-sky-200 bg-sky-50/60 p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0C4A6E]">
+                        {isProtected ? (
+                          <Lock className="w-3.5 h-3.5 text-amber-700" />
+                        ) : (
+                          <LockOpen className="w-3.5 h-3.5 text-[#0369A1]" />
+                        )}
+                        {isGlobalLocked
+                          ? 'Clave general activa'
+                          : isAulaLocked
+                          ? 'Aula protegida con clave'
+                          : 'Control de edición'}
+                      </span>
+                      <span className="text-[11px] text-slate-600 tabular-nums">
+                        {currentAula.config.grado.replace(/ de Secundaria/, '')} &ldquo;{currentAula.config.seccion}&rdquo;
+                        {currentAula.revision ? ` · Rev. #${currentAula.revision}` : ''}
+                      </span>
+                    </div>
+
+                    <p className="text-[11px] text-slate-600 leading-snug">
+                      {isGlobalLocked
+                        ? 'Todas las aulas piden clave para guardar o eliminar cambios.'
+                        : isAulaLocked
+                        ? 'Esta aula pide clave para guardar o eliminar cambios. Las demás aulas siguen libres.'
+                        : 'Esta aula no tiene clave. Puedes proteger solo esta aula o activar una clave general para todas.'}
+                    </p>
+
+                    {isProtected && (
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-medium text-slate-700">
+                          Ingresa la clave vigente (para guardar, cambiar o eliminar)
+                        </label>
+                        <input
+                          type="password"
+                          name="sanramon-current-edit-key"
+                          autoComplete="new-password"
+                          data-1p-ignore="true"
+                          value={currentEditPin}
+                          onChange={(e) => onChangeEditPin(e.target.value)}
+                          placeholder="Escribe la clave de edición"
+                          className="w-full h-8 px-2.5 text-xs bg-white border border-amber-300 rounded-md"
+                        />
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap gap-1.5">
                       <input
                         type="password"
-                        value={currentEditPin}
-                        onChange={(e) => onChangeEditPin(e.target.value)}
-                        placeholder="Ingresa la clave del aula"
-                        className="w-full h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md"
+                        name="sanramon-new-edit-key"
+                        autoComplete="new-password"
+                        data-1p-ignore="true"
+                        value={newPinDraft}
+                        onChange={(e) => setNewPinDraft(e.target.value)}
+                        placeholder={isProtected ? 'Nueva clave (4–20)' : 'Crear clave (4–20)'}
+                        className="flex-1 min-w-[140px] h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md"
                       />
+                      {isProtected ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isSaving || !newPinDraft.trim()}
+                            onClick={() => void handleApplyPin(lockScope)}
+                            className="h-8 px-2.5 rounded-md bg-[#0369A1] hover:bg-[#075985] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                          >
+                            Cambiar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSaving}
+                            onClick={() => void handleClearPin(lockScope)}
+                            className="h-8 px-2.5 rounded-md bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-medium cursor-pointer whitespace-nowrap"
+                          >
+                            Quitar
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isSaving || !newPinDraft.trim()}
+                            onClick={() => void handleApplyPin('global')}
+                            className="h-8 px-2.5 rounded-md bg-[#0C4A6E] hover:bg-[#082F49] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                          >
+                            Proteger todas
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSaving || !newPinDraft.trim()}
+                            onClick={() => void handleApplyPin('aula')}
+                            className="h-8 px-2.5 rounded-md bg-white border border-[#0369A1] text-[#0369A1] hover:bg-sky-50 disabled:opacity-50 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                          >
+                            Solo esta aula
+                          </button>
+                        </>
+                      )}
                     </div>
-                  )}
-                  <div className="flex gap-1.5">
-                    <input
-                      type="password"
-                      value={newPinDraft}
-                      onChange={(e) => setNewPinDraft(e.target.value)}
-                      placeholder={currentAula.hasEditPin ? 'Nueva clave (4–20)' : 'Crear clave (4–20)'}
-                      className="flex-1 h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md"
-                    />
-                    <button
-                      type="button"
-                      disabled={isSaving || !newPinDraft.trim()}
-                      onClick={() => void handleApplyPin()}
-                      className="h-8 px-2.5 rounded-md bg-[#0369A1] hover:bg-[#075985] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-                    >
-                      {currentAula.hasEditPin ? 'Cambiar' : 'Proteger'}
-                    </button>
-                    {currentAula.hasEditPin && (
-                      <button
-                        type="button"
-                        disabled={isSaving}
-                        onClick={() => void handleClearPin()}
-                        className="h-8 px-2.5 rounded-md bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-medium cursor-pointer whitespace-nowrap"
-                      >
-                        Quitar
-                      </button>
-                    )}
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* Quick coordinator backups per local */}
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
@@ -433,7 +497,7 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
                       >
                         <div className="min-w-0 flex-1">
                           <div className="text-sm font-semibold text-slate-900 truncate flex items-center gap-1.5">
-                            {aula.hasEditPin && (
+                            {(aula.hasEditPin || status?.globalPinConfigured) && (
                               <Lock
                                 className="w-3.5 h-3.5 text-amber-700 shrink-0"
                                 aria-label="Protegida con clave"

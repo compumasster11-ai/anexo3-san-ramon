@@ -141,6 +141,7 @@ export interface ServerStatus {
   } | null;
   cronSecretConfigured: boolean;
   aiConfigured: boolean;
+  globalPinConfigured?: boolean;
 }
 
 export interface BulkProfilePayload {
