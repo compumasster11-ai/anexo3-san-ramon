@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -8,6 +8,7 @@ import {
   ChevronRight,
   ChevronUp,
   FileDown,
+  FileSpreadsheet,
   Loader2,
   Lock,
   PenLine,
@@ -79,6 +80,7 @@ interface Step3BulkAndEditProps {
   onToggleBlockLock?: (block: BlockKey, nextLocked: boolean) => void;
   onToggleValidate?: (nextValidated: boolean) => void;
   onOpenCatalog?: () => void;
+  onOpenSiagieImport?: () => void;
   onBack: () => void;
   onNext: () => void;
 }
@@ -302,6 +304,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
   onToggleBlockLock,
   onToggleValidate,
   onOpenCatalog,
+  onOpenSiagieImport,
   onBack,
   onNext,
 }) => {
@@ -319,6 +322,13 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
       ? session.areaKey
       : 'ALL'
   );
+  useEffect(() => {
+    if (session?.role === 'ROL_AREA' && session.areaKey && session.areaKey !== 'ALL') {
+      setSelectedAreaFilter(session.areaKey);
+    } else if (!session || session.role === 'ROL_ADMIN' || session.role === 'ROL_TUTOR') {
+      setSelectedAreaFilter('ALL');
+    }
+  }, [session?.role, session?.areaKey]);
   const resolvedCatalog = useMemo(() => resolveCatalog(catalog), [catalog]);
   const locks = classroom?.meta?.bloqueosPorRol;
   const tutorValidado = Boolean(classroom?.meta?.tutorValidado);
@@ -1225,22 +1235,34 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                       <strong>11–13 B</strong>, <strong>0–10 C</strong>. En el Word y ZIP oficial: Ciencias Sociales y DPCC van en <strong>Personal Social</strong>; Educación Religiosa y EPT van en <strong>Otras</strong>.
                     </p>
                   </div>
-                  <div className="shrink-0">
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                      ¿Qué área quieres ver y llenar?
-                    </label>
-                    <select
-                      value={selectedAreaFilter}
-                      onChange={(e) => setSelectedAreaFilter(e.target.value)}
-                      className="h-9 px-2.5 text-xs font-medium bg-white border border-slate-300 rounded-lg text-slate-800"
-                    >
-                      <option value="ALL">Todas las áreas ({config.areasSeleccionadas.length})</option>
-                      {config.areasSeleccionadas.map((a) => (
-                        <option key={a} value={a}>
-                          {a}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="flex flex-wrap items-end gap-2 shrink-0">
+                    {canEditIV_VII_VIII && onOpenSiagieImport && (
+                      <button
+                        type="button"
+                        onClick={onOpenSiagieImport}
+                        className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                        Importar SIAGIE (.xlsx/.csv)
+                      </button>
+                    )}
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        ¿Qué área quieres ver y llenar?
+                      </label>
+                      <select
+                        value={selectedAreaFilter}
+                        onChange={(e) => setSelectedAreaFilter(e.target.value)}
+                        className="h-9 px-2.5 text-xs font-medium bg-white border border-slate-300 rounded-lg text-slate-800"
+                      >
+                        <option value="ALL">Todas las áreas ({config.areasSeleccionadas.length})</option>
+                        {config.areasSeleccionadas.map((a) => (
+                          <option key={a} value={a}>
+                            {a}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                 </div>
 

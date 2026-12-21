@@ -41,6 +41,7 @@ import { FichaPreview } from './components/FichaPreview';
 import { CloudSyncDrawer } from './components/CloudSyncDrawer';
 import { RoleAccessModal } from './components/RoleAccessModal';
 import { CatalogManagerModal } from './components/CatalogManagerModal';
+import { SiagieImportModal } from './components/SiagieImportModal';
 import { ThreeBackground } from './components/ThreeBackground';
 
 const LOCAL_CACHE_KEY = 'sanramon_anexo3_current_v1';
@@ -114,6 +115,7 @@ export default function App() {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [roleModalOpen, setRoleModalOpen] = useState(false);
   const [catalogModalOpen, setCatalogModalOpen] = useState(false);
+  const [siagieModalOpen, setSiagieModalOpen] = useState(false);
   const [catalog, setCatalog] = useState<PresetCatalog | null>(null);
   const [savingBlock, setSavingBlock] = useState<BlockKey | null>(null);
   const [blockToast, setBlockToast] = useState<string | null>(null);
@@ -212,11 +214,25 @@ export default function App() {
 
   // Partial block save & server-side field-level merge (prevents silent overwrites across 127 users)
   const handleSaveBlock = useCallback(
-    async (block: BlockKey, areaKey?: string): Promise<boolean> => {
+    async (
+      block: BlockKey,
+      areaKey?: string,
+      opts?: { studentsOverride?: StudentRecord[]; onlyAreas?: boolean; silent?: boolean }
+    ): Promise<boolean> => {
       const payload = classroomRef.current;
+      const studentsToSend = opts?.studentsOverride ?? payload.students;
       if (!status?.redisConnected) {
+        if (opts?.studentsOverride) {
+          setClassroom((prev) => ({
+            ...prev,
+            students: opts.studentsOverride!,
+            updatedAt: new Date().toISOString(),
+          }));
+        }
         setSyncState('saved-local');
-        showBlockToast(`Bloque ${block.replace(/_/g, '–')} guardado localmente.`);
+        if (!opts?.silent) {
+          showBlockToast(`Bloque ${block.replace(/_/g, '–')} guardado localmente.`);
+        }
         return false;
       }
       setSavingBlock(block);
@@ -231,7 +247,8 @@ export default function App() {
             areaKey,
             baseRevision: payload.revision,
             config: block === 'I' ? payload.config : undefined,
-            students: payload.students,
+            students: studentsToSend,
+            onlyAreas: opts?.onlyAreas === true ? true : undefined,
             editorName: sessionRef.current?.displayName || payload.config.tutor,
           }),
         });
@@ -270,9 +287,11 @@ export default function App() {
         }
         setSyncState('saved-cloud');
         setIsDirty(false);
-        showBlockToast(
-          `Bloque ${block.replace(/_/g, '–')} fusionado y guardado (Rev. #${result.aula?.revision || 1}).`
-        );
+        if (!opts?.silent) {
+          showBlockToast(
+            `Bloque ${block.replace(/_/g, '–')} fusionado y guardado (Rev. #${result.aula?.revision || 1}).`
+          );
+        }
         void refreshAulas();
         return true;
       } catch (err) {
@@ -481,6 +500,62 @@ export default function App() {
       }
     },
     [status?.redisConnected, authHeaders, handleSaveBlock, refreshAulas]
+  );
+
+  // SIAGIE Excel/CSV import -> strictly updates Punto IV (areasLogros + optional empty DNI)
+  const handleApplySiagieImport = useCallback(
+    async (
+      nextStudents: StudentRecord[],
+      meta: { areaScope: string; matchedCount: number; uniqueStudents: number }
+    ): Promise<boolean> => {
+      if (!status?.redisConnected) {
+        setClassroom((prev) => ({
+          ...prev,
+          students: nextStudents,
+          updatedAt: new Date().toISOString(),
+        }));
+        setSyncState('saved-local');
+        setIsDirty(false);
+        showBlockToast(
+          `Importación SIAGIE aplicada localmente: ${meta.matchedCount} registros en ${meta.uniqueStudents} estudiante(s) (Punto IV).`
+        );
+        return true;
+      }
+
+      const cur = classroomRef.current;
+      const existsInCloud =
+        Boolean(cur.revision) || savedAulas.some((item) => item.id === cur.id);
+      const canCreateAula = !rolesConfigured || sessionRef.current?.role === 'ROL_ADMIN';
+
+      if (!existsInCloud && canCreateAula) {
+        const updatedPayload: ClassroomData = {
+          ...cur,
+          students: nextStudents,
+          updatedAt: new Date().toISOString(),
+        };
+        setClassroom(updatedPayload);
+        const ok = await saveToCloud(updatedPayload);
+        if (ok) {
+          showBlockToast(
+            `Importación SIAGIE guardada en Redis: ${meta.matchedCount} registros en ${meta.uniqueStudents} estudiante(s) (Punto IV).`
+          );
+        }
+        return ok;
+      }
+
+      const ok = await handleSaveBlock('IV_VII_VIII', meta.areaScope, {
+        studentsOverride: nextStudents,
+        onlyAreas: true,
+        silent: true,
+      });
+      if (ok) {
+        showBlockToast(
+          `Importación SIAGIE fusionada en Redis: ${meta.matchedCount} registros en ${meta.uniqueStudents} estudiante(s) (solo Punto IV, sin sobrescribir II–III ni V–VI).`
+        );
+      }
+      return ok;
+    },
+    [status?.redisConnected, savedAulas, rolesConfigured, saveToCloud, handleSaveBlock, showBlockToast]
   );
 
   // Role auth handlers
@@ -1220,6 +1295,7 @@ export default function App() {
               onToggleBlockLock={(block, nextLocked) => void handleToggleBlockLock(block, nextLocked)}
               onToggleValidate={(nextVal) => void handleToggleValidate(nextVal)}
               onOpenCatalog={() => setCatalogModalOpen(true)}
+              onOpenSiagieImport={() => setSiagieModalOpen(true)}
               onBack={() => setStep(2)}
               onNext={() => setStep(4)}
             />
@@ -1321,6 +1397,19 @@ export default function App() {
         catalog={catalog}
         canEdit={!rolesConfigured || session?.role === 'ROL_ADMIN'}
         onSaveCatalog={handleSaveCatalog}
+      />
+
+      {/* SIAGIE Excel/CSV importer for Punto IV (Admin/PIP & Docente de área) */}
+      <SiagieImportModal
+        open={siagieModalOpen}
+        onClose={() => setSiagieModalOpen(false)}
+        students={classroom.students}
+        availableAreas={classroom.config.areasSeleccionadas}
+        restrictedArea={
+          session?.role === 'ROL_AREA' && session.areaKey ? session.areaKey : 'ALL'
+        }
+        redisConnected={Boolean(status?.redisConnected)}
+        onApplyAndSave={handleApplySiagieImport}
       />
     </>
   );

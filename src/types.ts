@@ -34,6 +34,8 @@ export interface AreaLogro {
 export interface StudentRecord {
   id: string;
   name: string;
+  dni?: string;
+  codigoEstudiante?: string;
   edad: string;
   hermanos: string;
   contacto: string;

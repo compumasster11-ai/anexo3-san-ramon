@@ -1631,6 +1631,7 @@ async function startServer(): Promise<void> {
           return next;
         });
       } else if (block === 'IV_VII_VIII') {
+        const onlyAreas = body.onlyAreas === true;
         mergedStudents = existing.students.map((st) => {
           const patch = incomingById.get(String(st.id || ''));
           if (!patch) return st;
@@ -1653,12 +1654,22 @@ async function startServer(): Promise<void> {
           }
           next.areasLogros = existingAreas;
 
-          if (patch.comprensionLectora !== undefined && (effectiveAreaScope === 'ALL' || effectiveAreaScope === 'Comunicación')) {
-            next.comprensionLectora = patch.comprensionLectora;
+          if (onlyAreas) {
+            const incomingDni = getSafeString(patch.dni, 24).trim();
+            if (!getSafeString(next.dni, 24).trim() && incomingDni) {
+              next.dni = incomingDni;
+            }
+          } else {
+            if (
+              patch.comprensionLectora !== undefined &&
+              (effectiveAreaScope === 'ALL' || effectiveAreaScope === 'Comunicación')
+            ) {
+              next.comprensionLectora = patch.comprensionLectora;
+            }
+            if (patch.barreraEducativa !== undefined) next.barreraEducativa = patch.barreraEducativa;
+            if (patch.apoyoRequerido !== undefined) next.apoyoRequerido = patch.apoyoRequerido;
+            if (patch.recomendaciones !== undefined) next.recomendaciones = patch.recomendaciones;
           }
-          if (patch.barreraEducativa !== undefined) next.barreraEducativa = patch.barreraEducativa;
-          if (patch.apoyoRequerido !== undefined) next.apoyoRequerido = patch.apoyoRequerido;
-          if (patch.recomendaciones !== undefined) next.recomendaciones = patch.recomendaciones;
           next.personalizado = true;
           return next;
         });
