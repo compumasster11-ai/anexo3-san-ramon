@@ -86,6 +86,76 @@ export interface ClassroomConfig {
   areasSeleccionadas: string[];
 }
 
+export type UserRole = 'ROL_ADMIN' | 'ROL_TUTOR' | 'ROL_AUXILIAR' | 'ROL_AREA';
+
+export type BlockKey = 'I' | 'II_III' | 'IV_VII_VIII' | 'V_VI';
+
+export type BlockLocks = Partial<Record<BlockKey, boolean>>;
+
+export interface ClassroomMeta {
+  revision: number;
+  updatedAt: string;
+  updatedByRole?: UserRole;
+  updatedByName?: string;
+  tutorValidado?: boolean;
+  tutorValidadoPor?: string;
+  tutorValidadoAt?: string;
+  bloqueosPorRol?: BlockLocks;
+}
+
+export interface AuthConfigStatus {
+  configured: boolean;
+  roles: Record<UserRole, boolean>;
+  areasConfigured: string[];
+  legacyGlobalPinConfigured: boolean;
+}
+
+export interface AuthSession {
+  token: string;
+  role: UserRole;
+  areaKey?: string;
+  displayName: string;
+  expiresAt: number;
+}
+
+export interface BlockStatusItem {
+  key: BlockKey;
+  label: string;
+  ownerLabel: string;
+  state: 'complete' | 'partial' | 'pending';
+  filledCount: number;
+  totalCount: number;
+  locked: boolean;
+}
+
+export interface PresetPhraseGroup {
+  label: string;
+  phrases: string[];
+}
+
+export interface PresetCatalog {
+  version: 1;
+  updatedAt: string;
+  updatedBy?: string;
+  fortalezas?: Record<NivelLogro, PresetPhraseGroup[]>;
+  debilidades?: PresetPhraseGroup[];
+  relacion?: PresetPhraseGroup[];
+  asistencia?: PresetPhraseGroup[];
+  puntualidad?: PresetPhraseGroup[];
+  conducta?: PresetPhraseGroup[];
+  barreras?: PresetPhraseGroup[];
+  apoyos?: PresetPhraseGroup[];
+  recomendaciones?: PresetPhraseGroup[];
+  familiaObs?: {
+    viveCon?: string[];
+    participacion?: string[];
+    comunicacion?: string[];
+    situacionAfecta?: string[];
+    apoyo?: string[];
+  };
+  justifica?: string[];
+}
+
 export interface ClassroomData {
   id: string;
   config: ClassroomConfig;
@@ -94,6 +164,7 @@ export interface ClassroomData {
   revision?: number;
   lastEditedBy?: string;
   hasEditPin?: boolean;
+  meta?: ClassroomMeta;
 }
 
 export interface ClassroomSummary {
@@ -109,6 +180,9 @@ export interface ClassroomSummary {
   revision?: number;
   lastEditedBy?: string;
   hasEditPin?: boolean;
+  tutorValidado?: boolean;
+  updatedByRole?: UserRole;
+  bloqueosPorRol?: BlockLocks;
 }
 
 export type LocalBackupFilter = 'Chontapaccha' | 'La Recoleta' | 'Todas';
@@ -142,6 +216,8 @@ export interface ServerStatus {
   cronSecretConfigured: boolean;
   aiConfigured: boolean;
   globalPinConfigured?: boolean;
+  rolesConfigured?: boolean;
+  roleAuth?: AuthConfigStatus;
 }
 
 export interface BulkProfilePayload {

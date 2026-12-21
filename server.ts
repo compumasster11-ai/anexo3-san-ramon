@@ -16,8 +16,51 @@ const CRON_SECRET = (process.env.CRON_SECRET || '').trim();
 const INDEX_KEY = 'sanramon:aulas:index';
 const KEEPALIVE_KEY = 'sanramon:keepalive:last';
 const GLOBAL_PIN_KEY = 'sanramon:settings:editpin';
+const ROLE_PINS_KEY = 'sanramon:settings:rolepins';
+const CATALOG_KEY = 'sanramon:settings:catalog';
 const AULA_PREFIX = 'sanramon:aula:';
 const ID_PATTERN = /^[a-zA-Z0-9_-]{1,80}$/;
+
+const SESSION_SECRET =
+  (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+
+type UserRole = 'ROL_ADMIN' | 'ROL_TUTOR' | 'ROL_AUXILIAR' | 'ROL_AREA';
+type BlockKey = 'I' | 'II_III' | 'IV_VII_VIII' | 'V_VI';
+
+const VALID_ROLES = new Set<UserRole>(['ROL_ADMIN', 'ROL_TUTOR', 'ROL_AUXILIAR', 'ROL_AREA']);
+const VALID_BLOCKS = new Set<BlockKey>(['I', 'II_III', 'IV_VII_VIII', 'V_VI']);
+
+interface HashedPinEntry {
+  hash: string;
+  salt: string;
+  updatedAt: string;
+}
+
+interface RolePinsStore {
+  roles: Partial<Record<UserRole, HashedPinEntry>>;
+  areas: Record<string, HashedPinEntry>;
+  updatedAt: string;
+}
+
+interface SessionPayload {
+  role: UserRole;
+  areaKey?: string;
+  displayName: string;
+  iat: number;
+  exp: number;
+}
+
+interface ClassroomMetaStored {
+  revision: number;
+  updatedAt: string;
+  updatedByRole?: UserRole;
+  updatedByName?: string;
+  tutorValidado?: boolean;
+  tutorValidadoPor?: string;
+  tutorValidadoAt?: string;
+  bloqueosPorRol?: Partial<Record<BlockKey, boolean>>;
+}
 
 function isRedisConfigured(): boolean {
   if (!REDIS_URL || !REDIS_TOKEN) return false;
@@ -68,17 +111,21 @@ interface StoredSummary {
   revision?: number;
   lastEditedBy?: string;
   hasEditPin?: boolean;
+  tutorValidado?: boolean;
+  updatedByRole?: UserRole;
+  bloqueosPorRol?: Partial<Record<BlockKey, boolean>>;
 }
 
 interface StoredAulaRecord {
   id: string;
   config: Record<string, unknown>;
-  students: unknown[];
+  students: Array<Record<string, unknown>>;
   updatedAt: string;
   revision: number;
   lastEditedBy: string;
   editPinHash?: string;
   editPinSalt?: string;
+  meta?: ClassroomMetaStored;
 }
 
 function getSafeString(v: unknown, maxLen = 2000): string {
@@ -138,6 +185,16 @@ function getEffectivePin(
 }
 
 function sanitizeAulaForClient(record: StoredAulaRecord) {
+  const meta: ClassroomMetaStored = {
+    revision: record.meta?.revision || record.revision || 1,
+    updatedAt: record.meta?.updatedAt || record.updatedAt,
+    updatedByRole: record.meta?.updatedByRole,
+    updatedByName: record.meta?.updatedByName || record.lastEditedBy || '',
+    tutorValidado: Boolean(record.meta?.tutorValidado),
+    tutorValidadoPor: record.meta?.tutorValidadoPor || '',
+    tutorValidadoAt: record.meta?.tutorValidadoAt || '',
+    bloqueosPorRol: record.meta?.bloqueosPorRol || {},
+  };
   return {
     id: record.id,
     config: record.config,
@@ -146,8 +203,216 @@ function sanitizeAulaForClient(record: StoredAulaRecord) {
     revision: record.revision || 1,
     lastEditedBy: record.lastEditedBy || '',
     hasEditPin: Boolean(record.editPinHash && record.editPinSalt),
+    meta,
   };
 }
+
+function signSessionToken(payload: Omit<SessionPayload, 'iat' | 'exp'>): {
+  token: string;
+  session: SessionPayload;
+} {
+  const now = Date.now();
+  const full: SessionPayload = {
+    ...payload,
+    iat: now,
+    exp: now + SESSION_TTL_MS,
+  };
+  const encoded = Buffer.from(JSON.stringify(full), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encoded)
+    .digest('base64url');
+  return { token: `${encoded}.${sig}`, session: full };
+}
+
+function verifySessionToken(req: Request): SessionPayload | null {
+  const auth = String(req.headers.authorization || '');
+  if (!auth.startsWith('Bearer ')) return null;
+  const raw = auth.slice(7).trim();
+  const parts = raw.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+  try {
+    const expected = crypto
+      .createHmac('sha256', SESSION_SECRET)
+      .update(encoded)
+      .digest('base64url');
+    const a = Buffer.from(sig, 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SessionPayload;
+    if (!parsed || !VALID_ROLES.has(parsed.role) || typeof parsed.exp !== 'number') return null;
+    if (Date.now() > parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function readRolePins(): Promise<RolePinsStore | null> {
+  if (!isRedisConfigured()) return null;
+  try {
+    const raw = await redisCommand<string | null>(['GET', ROLE_PINS_KEY]);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as RolePinsStore;
+    if (parsed && typeof parsed === 'object') {
+      return {
+        roles: parsed.roles || {},
+        areas: parsed.areas || {},
+        updatedAt: parsed.updatedAt || new Date().toISOString(),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function isRoleAuthConfigured(store: RolePinsStore | null): boolean {
+  if (!store) return false;
+  return Boolean(
+    store.roles.ROL_ADMIN ||
+      store.roles.ROL_TUTOR ||
+      store.roles.ROL_AUXILIAR ||
+      store.roles.ROL_AREA ||
+      Object.keys(store.areas || {}).length > 0
+  );
+}
+
+function buildAuthConfigStatus(
+  store: RolePinsStore | null,
+  globalPin: GlobalPinRecord | null
+) {
+  return {
+    configured: isRoleAuthConfigured(store),
+    roles: {
+      ROL_ADMIN: Boolean(store?.roles.ROL_ADMIN),
+      ROL_TUTOR: Boolean(store?.roles.ROL_TUTOR),
+      ROL_AUXILIAR: Boolean(store?.roles.ROL_AUXILIAR),
+      ROL_AREA: Boolean(store?.roles.ROL_AREA || Object.keys(store?.areas || {}).length > 0),
+    },
+    areasConfigured: Object.keys(store?.areas || {}).sort(),
+    legacyGlobalPinConfigured: Boolean(globalPin),
+  };
+}
+
+function buildCanonicalBlockKey(cfg: Record<string, unknown>, id: string, suffix: string): string {
+  const clean = (v: unknown, fallback: string) =>
+    getSafeString(v, 40)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || fallback;
+  const local = clean(cfg.sede, 'local');
+  const anio = clean(cfg.anio, '2026');
+  const grado = clean(cfg.grado, 'grado');
+  const seccion = clean(cfg.seccion, id.slice(0, 10));
+  return `anexo3:${local}:${anio}:${grado}:${seccion}:${suffix}`;
+}
+
+function sanitizeStringArray(arr: unknown, maxItems = 40, maxLen = 280): string[] {
+  if (!Array.isArray(arr)) return [];
+  return arr
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim().slice(0, maxLen))
+    .filter(Boolean)
+    .slice(0, maxItems);
+}
+
+function sanitizePhraseGroups(arr: unknown): Array<{ label: string; phrases: string[] }> | undefined {
+  if (!Array.isArray(arr)) return undefined;
+  const out: Array<{ label: string; phrases: string[] }> = [];
+  for (const g of arr.slice(0, 24)) {
+    if (!g || typeof g !== 'object') continue;
+    const obj = g as Record<string, unknown>;
+    const label = getSafeString(obj.label, 120).trim();
+    const phrases = sanitizeStringArray(obj.phrases, 40, 280);
+    if (label && phrases.length) {
+      out.push({ label, phrases });
+    }
+  }
+  return out;
+}
+
+function sanitizeCatalogPayload(raw: unknown, updatedBy: string): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const fortRaw = obj.fortalezas && typeof obj.fortalezas === 'object'
+    ? (obj.fortalezas as Record<string, unknown>)
+    : null;
+  const famRaw = obj.familiaObs && typeof obj.familiaObs === 'object'
+    ? (obj.familiaObs as Record<string, unknown>)
+    : null;
+
+  return {
+    version: 1,
+    updatedAt: new Date().toISOString(),
+    updatedBy: updatedBy.slice(0, 120),
+    ...(fortRaw
+      ? {
+          fortalezas: {
+            AD: sanitizePhraseGroups(fortRaw.AD) || [],
+            A: sanitizePhraseGroups(fortRaw.A) || [],
+            B: sanitizePhraseGroups(fortRaw.B) || [],
+            C: sanitizePhraseGroups(fortRaw.C) || [],
+          },
+        }
+      : {}),
+    ...(obj.debilidades ? { debilidades: sanitizePhraseGroups(obj.debilidades) } : {}),
+    ...(obj.relacion ? { relacion: sanitizePhraseGroups(obj.relacion) } : {}),
+    ...(obj.asistencia ? { asistencia: sanitizePhraseGroups(obj.asistencia) } : {}),
+    ...(obj.puntualidad ? { puntualidad: sanitizePhraseGroups(obj.puntualidad) } : {}),
+    ...(obj.conducta ? { conducta: sanitizePhraseGroups(obj.conducta) } : {}),
+    ...(obj.barreras ? { barreras: sanitizePhraseGroups(obj.barreras) } : {}),
+    ...(obj.apoyos ? { apoyos: sanitizePhraseGroups(obj.apoyos) } : {}),
+    ...(obj.recomendaciones ? { recomendaciones: sanitizePhraseGroups(obj.recomendaciones) } : {}),
+    ...(famRaw
+      ? {
+          familiaObs: {
+            viveCon: sanitizeStringArray(famRaw.viveCon, 25, 220),
+            participacion: sanitizeStringArray(famRaw.participacion, 25, 220),
+            comunicacion: sanitizeStringArray(famRaw.comunicacion, 25, 220),
+            situacionAfecta: sanitizeStringArray(famRaw.situacionAfecta, 25, 220),
+            apoyo: sanitizeStringArray(famRaw.apoyo, 25, 220),
+          },
+        }
+      : {}),
+    ...(obj.justifica ? { justifica: sanitizeStringArray(obj.justifica, 25, 220) } : {}),
+  };
+}
+
+const SECTION_II_III_FIELDS = [
+  'viveCon',
+  'viveConMulti',
+  'viveConObs',
+  'participacionFamilia',
+  'participacionObs',
+  'comunicacionFamilia',
+  'comunicacionObs',
+  'situacionAfecta',
+  'situacionAfectaObs',
+  'apoyoFamilia',
+  'apoyoFamiliaObs',
+  'fortalezas',
+  'debilidades',
+  'relacionCompaneros',
+] as const;
+
+const SECTION_V_VI_FIELDS = [
+  'asisteRegularmente',
+  'asisteObs',
+  'llegaPuntualmente',
+  'puntualObs',
+  'justificaFaltas',
+  'justificaObs',
+  'conductaNota',
+  'conductaPuntaje',
+  'conductaDescripcion',
+] as const;
+
+const SECTION_I_STUDENT_FIELDS = ['name', 'edad', 'hermanos', 'contacto'] as const;
 
 function matchesLocalFilter(sede: string, filter: string): boolean {
   if (!filter || filter === 'Todas') return true;
@@ -198,6 +463,9 @@ function buildSummaryFromRecord(record: StoredAulaRecord): StoredSummary {
     revision: record.revision || 1,
     lastEditedBy: record.lastEditedBy || getSafeString(cfg.tutor, 120),
     hasEditPin: Boolean(record.editPinHash && record.editPinSalt),
+    tutorValidado: Boolean(record.meta?.tutorValidado),
+    updatedByRole: record.meta?.updatedByRole,
+    bloqueosPorRol: record.meta?.bloqueosPorRol,
   };
 }
 
@@ -299,6 +567,7 @@ async function startServer(): Promise<void> {
     let redisError: string | null = null;
     let lastKeepalive: { timestamp: string; source: string } | null = null;
     let globalPinConfigured = false;
+    let roleAuth = buildAuthConfigStatus(null, null);
 
     if (configured) {
       try {
@@ -310,6 +579,8 @@ async function startServer(): Promise<void> {
         }
         const gp = await readGlobalPin();
         globalPinConfigured = Boolean(gp);
+        const rolePins = await readRolePins();
+        roleAuth = buildAuthConfigStatus(rolePins, gp);
       } catch (err) {
         redisError = err instanceof Error ? err.message : 'Error de conexión con Upstash Redis';
       }
@@ -327,7 +598,319 @@ async function startServer(): Promise<void> {
       cronSecretConfigured: Boolean(CRON_SECRET),
       aiConfigured: Boolean((process.env.GEMINI_API_KEY || '').trim()),
       globalPinConfigured,
+      rolesConfigured: roleAuth.configured,
+      roleAuth,
     });
+  });
+
+  // --- Role-based lightweight auth (hashed keys in Upstash Redis + Bearer HMAC token) ---
+  app.get('/api/auth/config', async (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isRedisConfigured()) {
+      res.json({ ok: true, roleAuth: buildAuthConfigStatus(null, null) });
+      return;
+    }
+    const [store, gp] = await Promise.all([readRolePins(), readGlobalPin()]);
+    res.json({ ok: true, roleAuth: buildAuthConfigStatus(store, gp) });
+  });
+
+  app.get('/api/auth/me', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const session = verifySessionToken(req);
+    if (!session) {
+      res.status(401).json({ ok: false, error: 'Sesión no válida o expirada.' });
+      return;
+    }
+    res.json({ ok: true, session });
+  });
+
+  app.post('/api/auth/login', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isRedisConfigured()) {
+      res.status(503).json({
+        ok: false,
+        error: 'Upstash Redis no está configurado en el servidor.',
+      });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const role = getSafeString(body.role, 24).trim() as UserRole;
+    const pin = getSafeString(body.pin, 32).trim();
+    const areaKey = getSafeString(body.areaKey, 80).trim();
+    const displayName = getSafeString(body.displayName, 100).trim();
+
+    if (!VALID_ROLES.has(role)) {
+      res.status(400).json({ ok: false, error: 'Rol seleccionado no válido.' });
+      return;
+    }
+    if (!pin) {
+      res.status(400).json({ ok: false, error: 'Ingresa tu clave o código de acceso.' });
+      return;
+    }
+
+    try {
+      const [store, gp] = await Promise.all([readRolePins(), readGlobalPin()]);
+      let entry: HashedPinEntry | undefined;
+
+      if (role === 'ROL_AREA') {
+        if (areaKey && areaKey !== 'ALL' && store?.areas?.[areaKey]) {
+          entry = store.areas[areaKey];
+        } else if (store?.roles?.ROL_AREA) {
+          entry = store.roles.ROL_AREA;
+        }
+      } else {
+        entry = store?.roles?.[role];
+      }
+
+      // Allow legacy global PIN fallback for Admin if role keys haven't been claimed yet
+      const matchesLegacyAdmin =
+        role === 'ROL_ADMIN' &&
+        !entry &&
+        gp &&
+        verifyAulaPin(pin, gp.hash, gp.salt);
+
+      if (!entry && !matchesLegacyAdmin) {
+        res.status(403).json({
+          ok: false,
+          code: 'ROLE_KEY_NOT_CONFIGURED',
+          error: 'Este rol aún no tiene una clave configurada por el Admin / PIP.',
+        });
+        return;
+      }
+
+      if (entry && !verifyAulaPin(pin, entry.hash, entry.salt)) {
+        res.status(403).json({
+          ok: false,
+          code: 'INVALID_ROLE_PIN',
+          error: 'La clave ingresada no corresponde al rol o área seleccionada.',
+        });
+        return;
+      }
+
+      const defaultLabel =
+        role === 'ROL_ADMIN'
+          ? 'Admin / PIP'
+          : role === 'ROL_TUTOR'
+          ? 'Tutor(a)'
+          : role === 'ROL_AUXILIAR'
+          ? 'Auxiliar'
+          : areaKey && areaKey !== 'ALL'
+          ? `Docente · ${areaKey}`
+          : 'Docente de área';
+
+      const { token, session } = signSessionToken({
+        role,
+        ...(role === 'ROL_AREA' ? { areaKey: areaKey || 'ALL' } : {}),
+        displayName: displayName || defaultLabel,
+      });
+
+      res.json({
+        ok: true,
+        token,
+        session: {
+          role: session.role,
+          areaKey: session.areaKey,
+          displayName: session.displayName,
+          expiresAt: session.exp,
+        },
+      });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'No se pudo validar el acceso.',
+      });
+    }
+  });
+
+  app.post('/api/auth/setup', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isRedisConfigured()) {
+      res.status(503).json({
+        ok: false,
+        error: 'Upstash Redis no está configurado en el servidor.',
+      });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const targetRole = getSafeString(body.role, 24).trim() as UserRole;
+    const areaKey = getSafeString(body.areaKey, 80).trim();
+    const newPin = getSafeString(body.newPin, 32).trim();
+    const currentAdminPin = getSafeString(body.currentAdminPin, 32).trim();
+    const clear = body.clear === true;
+
+    if (!VALID_ROLES.has(targetRole)) {
+      res.status(400).json({ ok: false, error: 'Rol no válido.' });
+      return;
+    }
+
+    try {
+      const [existingStore, gp] = await Promise.all([readRolePins(), readGlobalPin()]);
+      const store: RolePinsStore = existingStore || {
+        roles: {},
+        areas: {},
+        updatedAt: new Date().toISOString(),
+      };
+      const session = verifySessionToken(req);
+      const adminAlreadySet = Boolean(store.roles.ROL_ADMIN);
+
+      if (adminAlreadySet) {
+        const isAdminSession = session?.role === 'ROL_ADMIN';
+        const isValidAdminPin =
+          currentAdminPin &&
+          verifyAulaPin(currentAdminPin, store.roles.ROL_ADMIN!.hash, store.roles.ROL_ADMIN!.salt);
+        if (!isAdminSession && !isValidAdminPin) {
+          res.status(403).json({
+            ok: false,
+            code: 'ADMIN_REQUIRED',
+            error: 'Se requiere sesión o clave de Admin / PIP para modificar claves de rol.',
+          });
+          return;
+        }
+      } else if (gp) {
+        // Legacy global PIN exists — require it to claim initial Admin key safely
+        if (!verifyAulaPin(currentAdminPin, gp.hash, gp.salt)) {
+          res.status(403).json({
+            ok: false,
+            code: 'LEGACY_PIN_REQUIRED',
+            error: 'Ingresa la clave general vigente para configurar las claves por rol.',
+          });
+          return;
+        }
+      } else if (targetRole !== 'ROL_ADMIN') {
+        res.status(400).json({
+          ok: false,
+          error: 'Primero configura la clave de Admin / PIP antes de asignar otros roles.',
+        });
+        return;
+      }
+
+      if (clear) {
+        if (targetRole === 'ROL_AREA' && areaKey && areaKey !== 'ALL') {
+          delete store.areas[areaKey];
+        } else {
+          delete store.roles[targetRole];
+        }
+      } else {
+        if (newPin.length < 4 || newPin.length > 24) {
+          res.status(400).json({
+            ok: false,
+            error: 'La clave debe tener entre 4 y 24 caracteres.',
+          });
+          return;
+        }
+        const hashed = hashAulaPin(newPin);
+        const entry: HashedPinEntry = {
+          hash: hashed.hash,
+          salt: hashed.salt,
+          updatedAt: new Date().toISOString(),
+        };
+        if (targetRole === 'ROL_AREA' && areaKey && areaKey !== 'ALL') {
+          store.areas[areaKey] = entry;
+        } else {
+          store.roles[targetRole] = entry;
+        }
+      }
+
+      store.updatedAt = new Date().toISOString();
+      await redisCommand(['SET', ROLE_PINS_KEY, JSON.stringify(store)]);
+
+      // Auto-issue Admin session token when claiming or updating Admin key
+      let token: string | undefined;
+      let issuedSession: Record<string, unknown> | undefined;
+      if (targetRole === 'ROL_ADMIN' && !clear) {
+        const issued = signSessionToken({
+          role: 'ROL_ADMIN',
+          displayName: 'Admin / PIP',
+        });
+        token = issued.token;
+        issuedSession = {
+          role: issued.session.role,
+          displayName: issued.session.displayName,
+          expiresAt: issued.session.exp,
+        };
+      }
+
+      res.json({
+        ok: true,
+        roleAuth: buildAuthConfigStatus(store, gp),
+        ...(token ? { token, session: issuedSession } : {}),
+      });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'No se pudieron actualizar las claves de rol.',
+      });
+    }
+  });
+
+  // --- Editable preset catalog (JSON / spreadsheet import) ---
+  app.get('/api/catalog', async (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isRedisConfigured()) {
+      res.json({ ok: true, catalog: null });
+      return;
+    }
+    try {
+      const raw = await redisCommand<string | null>(['GET', CATALOG_KEY]);
+      if (!raw) {
+        res.json({ ok: true, catalog: null });
+        return;
+      }
+      res.json({ ok: true, catalog: JSON.parse(raw) });
+    } catch {
+      res.json({ ok: true, catalog: null });
+    }
+  });
+
+  app.put('/api/catalog', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isRedisConfigured()) {
+      res.status(503).json({
+        ok: false,
+        error: 'Upstash Redis no está configurado en el servidor.',
+      });
+      return;
+    }
+    try {
+      const roleStore = await readRolePins();
+      const session = verifySessionToken(req);
+      if (isRoleAuthConfigured(roleStore)) {
+        if (!session || session.role !== 'ROL_ADMIN') {
+          res.status(403).json({
+            ok: false,
+            code: 'ADMIN_REQUIRED',
+            error: 'Solo Admin / PIP puede modificar el catálogo institucional de frases.',
+          });
+          return;
+        }
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      if (body.reset === true) {
+        await redisCommand(['DEL', CATALOG_KEY]);
+        res.json({ ok: true, catalog: null });
+        return;
+      }
+      const sanitized = sanitizeCatalogPayload(
+        body.catalog,
+        session?.displayName || 'Admin / PIP'
+      );
+      if (!sanitized) {
+        res.status(400).json({ ok: false, error: 'El catálogo JSON no es válido.' });
+        return;
+      }
+      const serialized = JSON.stringify(sanitized);
+      if (serialized.length > 400_000) {
+        res.status(413).json({ ok: false, error: 'El catálogo excede el tamaño máximo permitido.' });
+        return;
+      }
+      await redisCommand(['SET', CATALOG_KEY, serialized]);
+      res.json({ ok: true, catalog: sanitized });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'No se pudo guardar el catálogo.',
+      });
+    }
   });
 
   // Set, change, or remove global institutional edit PIN across all classrooms
@@ -579,10 +1162,28 @@ async function startServer(): Promise<void> {
         }
       }
 
-      // Check per-classroom PIN first, then global institutional PIN
-      const globalPin = await readGlobalPin();
+      // Enforce role auth when configured, otherwise fallback to legacy per-aula / global PIN
+      const [globalPin, roleStore] = await Promise.all([readGlobalPin(), readRolePins()]);
+      const session = verifySessionToken(req);
+      const rolesActive = isRoleAuthConfigured(roleStore);
       const effectivePin = getEffectivePin(existing, globalPin);
-      if (effectivePin) {
+
+      if (rolesActive) {
+        const isAllowedAdmin = session?.role === 'ROL_ADMIN';
+        const hasValidLegacyPin =
+          effectivePin && verifyAulaPin(editPin, effectivePin.hash, effectivePin.salt);
+        if (!isAllowedAdmin && !hasValidLegacyPin) {
+          res.status(403).json({
+            ok: false,
+            code: 'ROLE_FORBIDDEN',
+            error:
+              session
+                ? 'Tu rol no puede reemplazar el aula completa. Usa el botón de guardar de tu bloque correspondiente.'
+                : 'Inicia sesión con tu rol (Admin / PIP, Tutor, Auxiliar o Docente de área) para guardar cambios.',
+          });
+          return;
+        }
+      } else if (effectivePin) {
         if (!verifyAulaPin(editPin, effectivePin.hash, effectivePin.salt)) {
           res.status(403).json({
             ok: false,
@@ -638,13 +1239,24 @@ async function startServer(): Promise<void> {
 
       const updatedAt = new Date().toISOString();
       const nextRevision = currentRevision + 1;
+      const meta: ClassroomMetaStored = {
+        revision: nextRevision,
+        updatedAt,
+        updatedByRole: session?.role || existing?.meta?.updatedByRole || 'ROL_ADMIN',
+        updatedByName: session?.displayName || editorName,
+        tutorValidado: Boolean(existing?.meta?.tutorValidado),
+        tutorValidadoPor: existing?.meta?.tutorValidadoPor || '',
+        tutorValidadoAt: existing?.meta?.tutorValidadoAt || '',
+        bloqueosPorRol: existing?.meta?.bloqueosPorRol || {},
+      };
       const record: StoredAulaRecord = {
         id,
         config: cfg,
-        students: body.students,
+        students: body.students as Array<Record<string, unknown>>,
         updatedAt,
         revision: nextRevision,
-        lastEditedBy: editorName,
+        lastEditedBy: session?.displayName || editorName,
+        meta,
         ...(editPinHash && editPinSalt ? { editPinHash, editPinSalt } : {}),
       };
 
@@ -659,8 +1271,11 @@ async function startServer(): Promise<void> {
         studentCount: body.students.length,
         updatedAt,
         revision: nextRevision,
-        lastEditedBy: editorName,
+        lastEditedBy: session?.displayName || editorName,
         hasEditPin: Boolean(editPinHash && editPinSalt),
+        tutorValidado: Boolean(meta.tutorValidado),
+        updatedByRole: meta.updatedByRole,
+        bloqueosPorRol: meta.bloqueosPorRol,
       };
 
       await redisCommand(['SET', `${AULA_PREFIX}${id}`, JSON.stringify(record)]);
@@ -673,14 +1288,443 @@ async function startServer(): Promise<void> {
         id,
         updatedAt,
         revision: nextRevision,
-        lastEditedBy: editorName,
+        lastEditedBy: record.lastEditedBy,
         hasEditPin: Boolean(editPinHash && editPinSalt),
+        meta,
         summary,
       });
     } catch (err) {
       res.status(502).json({
         ok: false,
         error: err instanceof Error ? err.message : 'Error al guardar en Upstash Redis.',
+      });
+    }
+  });
+
+  // Partial block merge save (allows Tutor, Auxiliar, Docente de área and Admin to collaborate safely)
+  app.patch('/api/aulas/:id/bloque', async (req: Request, res: Response) => {
+    const id = String(req.params.id || '');
+    if (!ID_PATTERN.test(id)) {
+      res.status(400).json({ ok: false, error: 'Identificador de aula inválido.' });
+      return;
+    }
+    if (!isRedisConfigured()) {
+      res.status(503).json({
+        ok: false,
+        code: 'REDIS_NOT_CONFIGURED',
+        error: 'Upstash Redis no está configurado.',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const action = getSafeString(body.action, 24).trim(); // 'SAVE' | 'VALIDAR' | 'LOCKS'
+    const block = getSafeString(body.block, 24).trim() as BlockKey;
+    const requestedArea = getSafeString(body.areaKey, 80).trim();
+    const baseRevision =
+      typeof body.baseRevision === 'number' && Number.isFinite(body.baseRevision)
+        ? body.baseRevision
+        : undefined;
+    const forceOverwrite = body.forceOverwrite === true;
+
+    try {
+      const [existingRaw, roleStore, globalPin] = await Promise.all([
+        redisCommand<string | null>(['GET', `${AULA_PREFIX}${id}`]),
+        readRolePins(),
+        readGlobalPin(),
+      ]);
+
+      const session = verifySessionToken(req);
+      const rolesActive = isRoleAuthConfigured(roleStore);
+      const headerPin = getSafeString(req.headers['x-aula-pin'], 32).trim();
+
+      let existing: StoredAulaRecord | null = null;
+      if (existingRaw) {
+        try {
+          existing = JSON.parse(existingRaw) as StoredAulaRecord;
+        } catch {
+          existing = null;
+        }
+      }
+
+      if (!existing) {
+        // Allow creating the aula if Admin (or open mode) submits block I with config + students
+        if (
+          action === 'SAVE' &&
+          block === 'I' &&
+          body.config &&
+          Array.isArray(body.students)
+        ) {
+          if (rolesActive && session?.role !== 'ROL_ADMIN') {
+            res.status(403).json({
+              ok: false,
+              code: 'ROLE_FORBIDDEN',
+              error: 'Solo Admin / PIP puede crear el aula e importar la nómina inicial.',
+            });
+            return;
+          }
+          existing = {
+            id,
+            config: body.config as Record<string, unknown>,
+            students: body.students as Array<Record<string, unknown>>,
+            updatedAt: new Date().toISOString(),
+            revision: 0,
+            lastEditedBy: session?.displayName || 'Admin / PIP',
+            meta: {
+              revision: 0,
+              updatedAt: new Date().toISOString(),
+              bloqueosPorRol: {},
+              tutorValidado: false,
+            },
+          };
+        } else {
+          res.status(404).json({
+            ok: false,
+            error: 'Primero guarda el aula base en la nube antes de guardar un bloque parcial.',
+          });
+          return;
+        }
+      }
+
+      // Enforce legacy PIN when role auth is not configured
+      if (!rolesActive) {
+        const effectivePin = getEffectivePin(existing, globalPin);
+        if (effectivePin && !verifyAulaPin(headerPin, effectivePin.hash, effectivePin.salt)) {
+          res.status(403).json({
+            ok: false,
+            code: 'EDIT_PIN_REQUIRED',
+            error: 'Ingresa la clave de edición vigente para guardar este bloque.',
+          });
+          return;
+        }
+      }
+
+      const currentMeta: ClassroomMetaStored = existing.meta || {
+        revision: existing.revision || 1,
+        updatedAt: existing.updatedAt,
+        bloqueosPorRol: {},
+        tutorValidado: false,
+      };
+      const actorName =
+        session?.displayName ||
+        getSafeString(body.editorName, 120).trim() ||
+        getSafeString(existing.config?.tutor, 120).trim() ||
+        'Docente';
+      const actorRole: UserRole = session?.role || 'ROL_ADMIN';
+
+      // --- Action: Tutor final validation / reopen ---
+      if (action === 'VALIDAR') {
+        if (rolesActive && (!session || (session.role !== 'ROL_TUTOR' && session.role !== 'ROL_ADMIN'))) {
+          res.status(403).json({
+            ok: false,
+            code: 'ROLE_FORBIDDEN',
+            error: 'Solo Tutor(a) o Admin / PIP puede validar o reabrir el aula.',
+          });
+          return;
+        }
+        const validated = body.tutorValidado === true;
+        const now = new Date().toISOString();
+        const nextRevision = (existing.revision || 0) + 1;
+        const nextMeta: ClassroomMetaStored = {
+          ...currentMeta,
+          revision: nextRevision,
+          updatedAt: now,
+          updatedByRole: actorRole,
+          updatedByName: actorName,
+          tutorValidado: validated,
+          tutorValidadoPor: validated ? actorName : '',
+          tutorValidadoAt: validated ? now : '',
+        };
+        const updatedRecord: StoredAulaRecord = {
+          ...existing,
+          revision: nextRevision,
+          updatedAt: now,
+          lastEditedBy: actorName,
+          meta: nextMeta,
+        };
+        await redisCommand(['SET', `${AULA_PREFIX}${id}`, JSON.stringify(updatedRecord)]);
+        const summary = buildSummaryFromRecord(updatedRecord);
+        const index = await readIndex();
+        await writeIndex([summary, ...index.filter((x) => x.id !== id)].slice(0, 120));
+        res.json({ ok: true, aula: sanitizeAulaForClient(updatedRecord), summary });
+        return;
+      }
+
+      // --- Action: Toggle block locks ---
+      if (action === 'LOCKS') {
+        if (rolesActive && (!session || (session.role !== 'ROL_TUTOR' && session.role !== 'ROL_ADMIN'))) {
+          res.status(403).json({
+            ok: false,
+            code: 'ROLE_FORBIDDEN',
+            error: 'Solo Admin / PIP o Tutor(a) puede bloquear o desbloquear bloques.',
+          });
+          return;
+        }
+        const nextLocks: Partial<Record<BlockKey, boolean>> = {
+          ...(currentMeta.bloqueosPorRol || {}),
+        };
+        if (body.bloqueosPorRol && typeof body.bloqueosPorRol === 'object') {
+          const incoming = body.bloqueosPorRol as Record<string, unknown>;
+          for (const key of VALID_BLOCKS) {
+            if (typeof incoming[key] === 'boolean') {
+              nextLocks[key] = incoming[key] as boolean;
+            }
+          }
+        }
+        const now = new Date().toISOString();
+        const nextRevision = (existing.revision || 0) + 1;
+        const nextMeta: ClassroomMetaStored = {
+          ...currentMeta,
+          revision: nextRevision,
+          updatedAt: now,
+          updatedByRole: actorRole,
+          updatedByName: actorName,
+          bloqueosPorRol: nextLocks,
+        };
+        const updatedRecord: StoredAulaRecord = {
+          ...existing,
+          revision: nextRevision,
+          updatedAt: now,
+          lastEditedBy: actorName,
+          meta: nextMeta,
+        };
+        await redisCommand(['SET', `${AULA_PREFIX}${id}`, JSON.stringify(updatedRecord)]);
+        const summary = buildSummaryFromRecord(updatedRecord);
+        const index = await readIndex();
+        await writeIndex([summary, ...index.filter((x) => x.id !== id)].slice(0, 120));
+        res.json({ ok: true, aula: sanitizeAulaForClient(updatedRecord), summary });
+        return;
+      }
+
+      // --- Action: Partial block data merge ---
+      if (!VALID_BLOCKS.has(block)) {
+        res.status(400).json({ ok: false, error: 'Bloque inválido.' });
+        return;
+      }
+
+      // Enforce role permission for this block
+      if (rolesActive) {
+        if (!session) {
+          res.status(403).json({
+            ok: false,
+            code: 'AUTH_REQUIRED',
+            error: 'Inicia sesión con tu rol y clave antes de guardar este bloque.',
+          });
+          return;
+        }
+        const allowed =
+          session.role === 'ROL_ADMIN' ||
+          (session.role === 'ROL_TUTOR' && block === 'II_III') ||
+          (session.role === 'ROL_AUXILIAR' && block === 'V_VI') ||
+          (session.role === 'ROL_AREA' && block === 'IV_VII_VIII');
+        if (!allowed) {
+          res.status(403).json({
+            ok: false,
+            code: 'ROLE_FORBIDDEN',
+            error: `Tu rol (${session.role}) no tiene permiso para editar el bloque ${block}.`,
+          });
+          return;
+        }
+      }
+
+      if (currentMeta.tutorValidado && actorRole !== 'ROL_ADMIN') {
+        res.status(423).json({
+          ok: false,
+          code: 'CLASSROOM_FINALIZED',
+          error: 'Esta aula ya fue validada y cerrada por Tutoría. Solicita reabrirla para editar.',
+        });
+        return;
+      }
+
+      if (currentMeta.bloqueosPorRol?.[block] && actorRole !== 'ROL_ADMIN') {
+        res.status(423).json({
+          ok: false,
+          code: 'BLOCK_LOCKED',
+          error: `El bloque ${block} está bloqueado temporalmente.`,
+        });
+        return;
+      }
+
+      // Area scoping check for ROL_AREA
+      const effectiveAreaScope =
+        rolesActive && session?.role === 'ROL_AREA' && session.areaKey && session.areaKey !== 'ALL'
+          ? session.areaKey
+          : requestedArea || 'ALL';
+
+      // Optimistic conflict warning only when another user modified the same block revision unexpectedly
+      // (Note: partial block merges preserve other roles' blocks automatically!)
+      const currentRevision = existing.revision || 0;
+      if (
+        !forceOverwrite &&
+        block === 'I' &&
+        baseRevision !== undefined &&
+        currentRevision > baseRevision
+      ) {
+        res.status(409).json({
+          ok: false,
+          code: 'VERSION_CONFLICT',
+          error: `El aula fue actualizada por ${existing.lastEditedBy || 'otro usuario'} (Rev. #${currentRevision}).`,
+          conflict: {
+            currentRevision,
+            lastEditedBy: existing.lastEditedBy || 'Otro usuario',
+            updatedAt: existing.updatedAt,
+          },
+        });
+        return;
+      }
+
+      const incomingStudents = Array.isArray(body.students)
+        ? (body.students as Array<Record<string, unknown>>)
+        : [];
+      const incomingById = new Map<string, Record<string, unknown>>();
+      for (const s of incomingStudents) {
+        if (s && typeof s.id === 'string') {
+          incomingById.set(s.id, s);
+        }
+      }
+
+      let mergedConfig = existing.config;
+      let mergedStudents = existing.students;
+
+      if (block === 'I') {
+        if (body.config && typeof body.config === 'object') {
+          mergedConfig = body.config as Record<string, unknown>;
+        }
+        if (incomingStudents.length > 0 && body.replaceRoster === true) {
+          if (incomingStudents.length > 250) {
+            res.status(400).json({ ok: false, error: 'Máximo 250 estudiantes por aula.' });
+            return;
+          }
+          mergedStudents = incomingStudents;
+        } else {
+          mergedStudents = existing.students.map((st) => {
+            const idKey = String(st.id || '');
+            const patch = incomingById.get(idKey);
+            if (!patch) return st;
+            const next = { ...st };
+            for (const f of SECTION_I_STUDENT_FIELDS) {
+              if (patch[f] !== undefined) next[f] = patch[f];
+            }
+            return next;
+          });
+        }
+      } else if (block === 'II_III') {
+        mergedStudents = existing.students.map((st) => {
+          const patch = incomingById.get(String(st.id || ''));
+          if (!patch) return st;
+          const next = { ...st };
+          for (const f of SECTION_II_III_FIELDS) {
+            if (patch[f] !== undefined) next[f] = patch[f];
+          }
+          next.personalizado = true;
+          return next;
+        });
+      } else if (block === 'V_VI') {
+        mergedStudents = existing.students.map((st) => {
+          const patch = incomingById.get(String(st.id || ''));
+          if (!patch) return st;
+          const next = { ...st };
+          for (const f of SECTION_V_VI_FIELDS) {
+            if (patch[f] !== undefined) next[f] = patch[f];
+          }
+          next.personalizado = true;
+          return next;
+        });
+      } else if (block === 'IV_VII_VIII') {
+        mergedStudents = existing.students.map((st) => {
+          const patch = incomingById.get(String(st.id || ''));
+          if (!patch) return st;
+          const next = { ...st };
+          const existingAreas =
+            st.areasLogros && typeof st.areasLogros === 'object'
+              ? { ...(st.areasLogros as Record<string, unknown>) }
+              : {};
+          const patchAreas =
+            patch.areasLogros && typeof patch.areasLogros === 'object'
+              ? (patch.areasLogros as Record<string, unknown>)
+              : {};
+
+          if (effectiveAreaScope === 'ALL') {
+            for (const [k, v] of Object.entries(patchAreas)) {
+              existingAreas[k] = v;
+            }
+          } else if (patchAreas[effectiveAreaScope] !== undefined) {
+            existingAreas[effectiveAreaScope] = patchAreas[effectiveAreaScope];
+          }
+          next.areasLogros = existingAreas;
+
+          if (patch.comprensionLectora !== undefined && (effectiveAreaScope === 'ALL' || effectiveAreaScope === 'Comunicación')) {
+            next.comprensionLectora = patch.comprensionLectora;
+          }
+          if (patch.barreraEducativa !== undefined) next.barreraEducativa = patch.barreraEducativa;
+          if (patch.apoyoRequerido !== undefined) next.apoyoRequerido = patch.apoyoRequerido;
+          if (patch.recomendaciones !== undefined) next.recomendaciones = patch.recomendaciones;
+          next.personalizado = true;
+          return next;
+        });
+      }
+
+      const now = new Date().toISOString();
+      const nextRevision = currentRevision + 1;
+      const nextMeta: ClassroomMetaStored = {
+        ...currentMeta,
+        revision: nextRevision,
+        updatedAt: now,
+        updatedByRole: actorRole,
+        updatedByName: actorName,
+      };
+      const updatedRecord: StoredAulaRecord = {
+        ...existing,
+        config: mergedConfig,
+        students: mergedStudents,
+        updatedAt: now,
+        revision: nextRevision,
+        lastEditedBy: actorName,
+        meta: nextMeta,
+      };
+
+      const summary = buildSummaryFromRecord(updatedRecord);
+      await redisCommand(['SET', `${AULA_PREFIX}${id}`, JSON.stringify(updatedRecord)]);
+
+      // Store partial block snapshot under canonical key structure (best-effort audit trail)
+      try {
+        const suffix =
+          block === 'IV_VII_VIII' && effectiveAreaScope !== 'ALL'
+            ? `bloque:area:${effectiveAreaScope.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+            : `bloque:${block}`;
+        const snapshotKey = buildCanonicalBlockKey(mergedConfig, id, suffix);
+        await redisCommand([
+          'SET',
+          snapshotKey,
+          JSON.stringify({
+            updatedAt: now,
+            revision: nextRevision,
+            updatedByRole: actorRole,
+            updatedByName: actorName,
+            areaScope: block === 'IV_VII_VIII' ? effectiveAreaScope : undefined,
+            studentCount: incomingStudents.length,
+          }),
+          'EX',
+          60 * 60 * 24 * 60,
+        ]);
+      } catch {
+        // Non-blocking audit snapshot
+      }
+
+      const index = await readIndex();
+      await writeIndex([summary, ...index.filter((item) => item.id !== id)].slice(0, 120));
+
+      res.json({
+        ok: true,
+        block,
+        areaScope: effectiveAreaScope,
+        aula: sanitizeAulaForClient(updatedRecord),
+        summary,
+      });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Error al fusionar el bloque en Upstash Redis.',
       });
     }
   });
@@ -711,9 +1755,24 @@ async function startServer(): Promise<void> {
           existing = null;
         }
       }
-      const globalPin = await readGlobalPin();
+      const [globalPin, roleStore] = await Promise.all([readGlobalPin(), readRolePins()]);
+      const session = verifySessionToken(req);
+      const rolesActive = isRoleAuthConfigured(roleStore);
       const effectivePin = getEffectivePin(existing, globalPin);
-      if (effectivePin) {
+
+      if (rolesActive) {
+        const isAllowedAdmin = session?.role === 'ROL_ADMIN';
+        const hasValidLegacyPin =
+          effectivePin && verifyAulaPin(headerPin, effectivePin.hash, effectivePin.salt);
+        if (!isAllowedAdmin && !hasValidLegacyPin) {
+          res.status(403).json({
+            ok: false,
+            code: 'ROLE_FORBIDDEN',
+            error: 'Solo Admin / PIP puede eliminar aulas guardadas en Upstash Redis.',
+          });
+          return;
+        }
+      } else if (effectivePin) {
         if (!verifyAulaPin(headerPin, effectivePin.hash, effectivePin.salt)) {
           res.status(403).json({
             ok: false,

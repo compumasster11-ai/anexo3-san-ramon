@@ -11,8 +11,16 @@ import {
   Printer,
   Upload,
 } from 'lucide-react';
-import type { ClassroomData, LocalBackupFilter, StudentRecord } from '../types';
+import type {
+  AuthSession,
+  BlockKey,
+  ClassroomData,
+  LocalBackupFilter,
+  StudentRecord,
+} from '../types';
 import { FichaPreview } from './FichaPreview';
+import { BlockTrafficLight } from './BlockTrafficLight';
+import { canValidateClassroom, computeBlockTrafficLight } from '../lib/roles';
 import { downloadClassroomZip, downloadWordDocument } from '../lib/exportDoc';
 import {
   downloadConsolidatedCsv,
@@ -28,6 +36,11 @@ interface Step4ExportProps {
   classroom: ClassroomData;
   selectedStudentIndex: number;
   redisConnected: boolean;
+  session?: AuthSession | null;
+  rolesConfigured?: boolean;
+  savingMeta?: boolean;
+  onToggleBlockLock?: (block: BlockKey, nextLocked: boolean) => void;
+  onToggleValidate?: (nextValidated: boolean) => void;
   onSelectStudentIndex: (idx: number) => void;
   onPrintSingle: (student: StudentRecord) => void;
   onPrintAll: () => void;
@@ -40,6 +53,11 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
   classroom,
   selectedStudentIndex,
   redisConnected,
+  session = null,
+  rolesConfigured = false,
+  savingMeta = false,
+  onToggleBlockLock,
+  onToggleValidate,
   onSelectStudentIndex,
   onPrintSingle,
   onPrintAll,
@@ -249,6 +267,32 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
             </span>
           </div>
         )}
+
+        <div className="mt-4">
+          <BlockTrafficLight
+            classroom={classroom}
+            canManageLocks={canValidateClassroom(session, rolesConfigured)}
+            canValidate={canValidateClassroom(session, rolesConfigured)}
+            savingMeta={savingMeta}
+            onToggleBlockLock={onToggleBlockLock}
+            onToggleValidate={onToggleValidate}
+          />
+          {(() => {
+            const pending = computeBlockTrafficLight(classroom).filter(
+              (b) => b.state !== 'complete'
+            );
+            if (!pending.length) return null;
+            return (
+              <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50/70 px-3.5 py-2 text-xs text-[#0C4A6E]">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#0369A1]" />
+                <span>
+                  Aún faltan completar{' '}
+                  <strong>{pending.map((p) => p.label.split('.')[0]).join(', ')}</strong>. Puedes descargar un borrador ahora o esperar la validación final de Tutoría.
+                </span>
+              </div>
+            );
+          })()}
+        </div>
 
         {/* Word / ZIP / PDF row */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-5 pt-5 border-t border-slate-100">

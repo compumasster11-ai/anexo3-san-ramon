@@ -2,23 +2,30 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
   FileDown,
   Loader2,
+  Lock,
   PenLine,
   Plus,
+  Save,
   Wand2,
   X,
 } from 'lucide-react';
 import type {
+  AuthSession,
+  BlockKey,
   BulkProfilePayload,
   ClassroomConfig,
+  ClassroomData,
   ComprensionLectoraOption,
   FrecuenciaItem,
   NivelLogro,
+  PresetCatalog,
   SituacionAfectaOption,
   StudentRecord,
   ViveConSingle,
@@ -34,21 +41,10 @@ import {
   viveConFromMulti,
 } from '../lib/templates';
 import {
-  APOYOS_GROUPS,
   AREA_EJEMPLOS_CNEB,
-  ASISTENCIA_GROUPS,
-  BARRERAS_GROUPS,
   COMPETENCIAS_POR_AREA,
   COMPRENSION_LECTORA_DESC,
-  CONDUCTA_GROUPS,
-  DEBILIDADES_GROUPS,
-  FAMILIA_OBS_PHRASES,
-  FORTALEZAS_GROUPS,
-  JUSTIFICA_PHRASES,
   PERFIL_META,
-  PUNTUALIDAD_GROUPS,
-  RECOMENDACIONES_GROUPS,
-  RELACION_GROUPS,
   computeFichaCompleteness,
   hasPhrase,
   scoreToNivelLogro,
@@ -56,15 +52,33 @@ import {
   type PerfilSugerencia,
   type PhraseGroup,
 } from '../lib/phraseBank';
+import { resolveCatalog } from '../lib/presetCatalog';
+import {
+  canApplyBulkPreset,
+  canEditArea,
+  canEditBlock,
+  canValidateClassroom,
+  getBlockOwnerLabel,
+} from '../lib/roles';
+import { BlockTrafficLight } from './BlockTrafficLight';
 import { downloadWordDocument } from '../lib/exportDoc';
 
 interface Step3BulkAndEditProps {
   config: ClassroomConfig;
   students: StudentRecord[];
   selectedStudentIndex: number;
+  classroom?: ClassroomData;
+  session?: AuthSession | null;
+  rolesConfigured?: boolean;
+  catalog?: PresetCatalog | null;
+  savingBlock?: BlockKey | null;
   onSelectStudentIndex: (idx: number) => void;
   onApplyBulk: (profile: BulkProfilePayload) => void;
   onUpdateStudent: (id: string, patch: Partial<StudentRecord>) => void;
+  onSaveBlock?: (block: BlockKey, areaKey?: string) => Promise<boolean>;
+  onToggleBlockLock?: (block: BlockKey, nextLocked: boolean) => void;
+  onToggleValidate?: (nextValidated: boolean) => void;
+  onOpenCatalog?: () => void;
   onBack: () => void;
   onNext: () => void;
 }
@@ -276,9 +290,18 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
   config,
   students,
   selectedStudentIndex,
+  classroom,
+  session = null,
+  rolesConfigured = false,
+  catalog = null,
+  savingBlock = null,
   onSelectStudentIndex,
   onApplyBulk,
   onUpdateStudent,
+  onSaveBlock,
+  onToggleBlockLock,
+  onToggleValidate,
+  onOpenCatalog,
   onBack,
   onNext,
 }) => {
@@ -290,8 +313,28 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
   const [perfilSugerencia, setPerfilSugerencia] = useState<PerfilSugerencia>('A');
   const [showOtherProfiles, setShowOtherProfiles] = useState(false);
 
-  // Section IV area filter (speeds up filling one area across students)
-  const [selectedAreaFilter, setSelectedAreaFilter] = useState<string>('ALL');
+  // Section IV area filter (defaults to assigned area when Docente de área signs in)
+  const [selectedAreaFilter, setSelectedAreaFilter] = useState<string>(
+    session?.role === 'ROL_AREA' && session.areaKey && session.areaKey !== 'ALL'
+      ? session.areaKey
+      : 'ALL'
+  );
+  const resolvedCatalog = useMemo(() => resolveCatalog(catalog), [catalog]);
+  const locks = classroom?.meta?.bloqueosPorRol;
+  const tutorValidado = Boolean(classroom?.meta?.tutorValidado);
+  const allowBulk = canApplyBulkPreset(session, rolesConfigured, tutorValidado);
+  const canEditI = canEditBlock(session?.role ?? null, rolesConfigured, 'I', locks, tutorValidado);
+  const canEditII_III = canEditBlock(session?.role ?? null, rolesConfigured, 'II_III', locks, tutorValidado);
+  const canEditIV_VII_VIII = canEditBlock(
+    session?.role ?? null,
+    rolesConfigured,
+    'IV_VII_VIII',
+    locks,
+    tutorValidado
+  );
+  const canEditV_VI = canEditBlock(session?.role ?? null, rolesConfigured, 'V_VI', locks, tutorValidado);
+  const allowValidate = canValidateClassroom(session, rolesConfigured);
+  const allowLocks = allowValidate;
   // Track which level examples tab is active per area card
   const [areaExampleTab, setAreaExampleTab] = useState<Record<string, NivelLogro>>({});
 
@@ -428,12 +471,50 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
 
   const fortalezasGroups: PhraseGroup[] = showOtherProfiles
     ? (['AD', 'A', 'B', 'C'] as PerfilSugerencia[]).flatMap((p) =>
-        FORTALEZAS_GROUPS[p].map((g) => ({
+        resolvedCatalog.fortalezas[p].map((g) => ({
           label: `${p} · ${g.label}`,
           phrases: g.phrases,
         }))
       )
-    : FORTALEZAS_GROUPS[perfilSugerencia];
+    : resolvedCatalog.fortalezas[perfilSugerencia];
+
+  const renderBlockHeader = (block: BlockKey, title: string, allowed: boolean) => (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-1.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className="text-sm font-bold text-[#0C4A6E]">{title}</h4>
+        {!allowed && (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10.5px] font-medium text-slate-600">
+            <Lock className="w-3 h-3" />
+            Solo lectura ({tutorValidado ? 'Aula cerrada' : getBlockOwnerLabel(block)})
+          </span>
+        )}
+      </div>
+      {allowed && onSaveBlock && (
+        <button
+          type="button"
+          disabled={savingBlock === block}
+          onClick={() =>
+            void onSaveBlock(
+              block,
+              block === 'IV_VII_VIII'
+                ? session?.role === 'ROL_AREA' && session.areaKey && session.areaKey !== 'ALL'
+                  ? session.areaKey
+                  : selectedAreaFilter
+                : undefined
+            )
+          }
+          className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md bg-[#E0F2FE] hover:bg-[#BAE6FD] border border-[#7DD3FC] text-[#0C4A6E] text-[11px] font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50"
+        >
+          {savingBlock === block ? (
+            <Loader2 className="w-3 h-3 animate-spin" />
+          ) : (
+            <Save className="w-3 h-3" />
+          )}
+          Guardar bloque {block.replace(/_/g, '–')}
+        </button>
+      )}
+    </div>
+  );
 
   if (!students.length) {
     return (
@@ -494,12 +575,22 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
             <button
               key={card.nota}
               type="button"
+              disabled={!allowBulk}
               onClick={() => openBulkModal(card.nota)}
-              className={`text-left p-3 rounded-lg border transition-colors cursor-pointer ${card.tone}`}
+              title={
+                allowBulk
+                  ? `Aplicar perfil ${card.nota} a toda el aula`
+                  : 'Disponible solo para Admin / PIP cuando el aula está abierta'
+              }
+              className={`text-left p-3 rounded-lg border transition-colors ${
+                allowBulk ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'
+              } ${card.tone}`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-display text-lg font-bold">{card.nota}</span>
-                <span className="text-[11px] font-medium text-slate-500">Aplicar a todos</span>
+                <span className="text-[11px] font-medium text-slate-500">
+                  {allowBulk ? 'Aplicar a todos' : 'Solo Admin'}
+                </span>
               </div>
               <div className="text-xs font-semibold text-slate-900 mt-0.5">{card.title}</div>
               <div className="text-[11px] text-slate-500 mt-0.5">{card.subtitle}</div>
@@ -513,6 +604,18 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
           </div>
         )}
       </section>
+
+      {classroom && (
+        <BlockTrafficLight
+          classroom={classroom}
+          compact
+          canManageLocks={allowLocks}
+          canValidate={allowValidate}
+          savingMeta={savingBlock !== null}
+          onToggleBlockLock={onToggleBlockLock}
+          onToggleValidate={onToggleValidate}
+        />
+      )}
 
       {/* Mode 1: Individual full guided editor matching the exact model */}
       {viewMode === 'individual' && currentStudent && (
@@ -629,9 +732,21 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
 
               {/* Perfil para frases sugeridas */}
               <div className="mt-4 pt-3 border-t border-sky-100">
-                <div className="text-xs font-semibold text-[#0C4A6E] mb-2">
-                  Perfil para las frases sugeridas{' '}
-                  <span className="font-normal text-slate-500">(no se imprime en la ficha)</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <div className="text-xs font-semibold text-[#0C4A6E]">
+                    Perfil para las frases sugeridas{' '}
+                    <span className="font-normal text-slate-500">(no se imprime en la ficha)</span>
+                  </div>
+                  {onOpenCatalog && (
+                    <button
+                      type="button"
+                      onClick={onOpenCatalog}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#0369A1] hover:text-[#0C4A6E] bg-white border border-sky-200 hover:bg-sky-50 rounded-md px-2.5 py-1 cursor-pointer"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      Catálogo de frases (JSON)
+                    </button>
+                  )}
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {PERFIL_META.map((p) => {
@@ -693,10 +808,8 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
               </div>
 
               {/* I. DATOS GENERALES */}
-              <div className="space-y-3">
-                <h4 className="text-sm font-bold text-[#0C4A6E] border-b border-slate-200 pb-1.5">
-                  I. Datos generales
-                </h4>
+              <fieldset disabled={!canEditI} className={`space-y-3 ${!canEditI ? 'opacity-75' : ''}`}>
+                {renderBlockHeader('I', 'I. Datos generales', canEditI)}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   <div className="md:col-span-2">
                     <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -763,13 +876,11 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                     />
                   </div>
                 </div>
-              </div>
+              </fieldset>
 
               {/* II. ESTUDIANTE Y FAMILIA */}
-              <div className="space-y-4">
-                <h4 className="text-sm font-bold text-[#0C4A6E] border-b border-slate-200 pb-1.5">
-                  II. Estudiante y familia
-                </h4>
+              <fieldset disabled={!canEditII_III} className={`space-y-4 ${!canEditII_III ? 'opacity-75' : ''}`}>
+                {renderBlockHeader('II_III', 'II. Estudiante y familia', canEditII_III)}
 
                 {/* Vive con (una o más) */}
                 <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/40">
@@ -818,7 +929,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                     className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-md"
                   />
                   <SimplePhraseChips
-                    phrases={FAMILIA_OBS_PHRASES.viveCon}
+                    phrases={resolvedCatalog.familiaObs.viveCon}
                     value={currentStudent.viveConObs}
                     onSelect={(p) =>
                       onUpdateStudent(currentStudent.id, { viveConObs: p, personalizado: true })
@@ -859,7 +970,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                     className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-md"
                   />
                   <SimplePhraseChips
-                    phrases={FAMILIA_OBS_PHRASES.participacion}
+                    phrases={resolvedCatalog.familiaObs.participacion}
                     value={currentStudent.participacionObs}
                     onSelect={(p) =>
                       onUpdateStudent(currentStudent.id, { participacionObs: p, personalizado: true })
@@ -900,7 +1011,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                     className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-md"
                   />
                   <SimplePhraseChips
-                    phrases={FAMILIA_OBS_PHRASES.comunicacion}
+                    phrases={resolvedCatalog.familiaObs.comunicacion}
                     value={currentStudent.comunicacionObs}
                     onSelect={(p) =>
                       onUpdateStudent(currentStudent.id, { comunicacionObs: p, personalizado: true })
@@ -949,7 +1060,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                     className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-md"
                   />
                   <SimplePhraseChips
-                    phrases={FAMILIA_OBS_PHRASES.situacionAfecta}
+                    phrases={resolvedCatalog.familiaObs.situacionAfecta}
                     value={currentStudent.situacionAfectaObs}
                     onSelect={(p) =>
                       onUpdateStudent(currentStudent.id, { situacionAfectaObs: p, personalizado: true })
@@ -990,19 +1101,27 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                     className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-md"
                   />
                   <SimplePhraseChips
-                    phrases={FAMILIA_OBS_PHRASES.apoyo}
+                    phrases={resolvedCatalog.familiaObs.apoyo}
                     value={currentStudent.apoyoFamiliaObs}
                     onSelect={(p) =>
                       onUpdateStudent(currentStudent.id, { apoyoFamiliaObs: p, personalizado: true })
                     }
                   />
                 </div>
-              </div>
+              </fieldset>
 
               {/* III. ESTUDIANTE */}
-              <div className="space-y-5">
+              <fieldset disabled={!canEditII_III} className={`space-y-5 ${!canEditII_III ? 'opacity-75' : ''}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-1.5">
-                  <h4 className="text-sm font-bold text-[#0C4A6E]">III. Estudiante</h4>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h4 className="text-sm font-bold text-[#0C4A6E]">III. Estudiante</h4>
+                    {!canEditII_III && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10.5px] font-medium text-slate-600">
+                        <Lock className="w-3 h-3" />
+                        Solo lectura ({tutorValidado ? 'Aula cerrada' : 'Tutor(a)'})
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => setShowOtherProfiles((v) => !v)}
@@ -1053,7 +1172,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                     className="w-full p-2.5 text-sm bg-white border border-slate-300 rounded-lg"
                   />
                   <PhraseChipsGrouped
-                    groups={DEBILIDADES_GROUPS}
+                    groups={resolvedCatalog.debilidades}
                     value={currentStudent.debilidades}
                     onToggle={(phrase) =>
                       onUpdateStudent(currentStudent.id, {
@@ -1081,7 +1200,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                     className="w-full p-2.5 text-sm bg-white border border-slate-300 rounded-lg"
                   />
                   <PhraseChipsGrouped
-                    groups={RELACION_GROUPS}
+                    groups={resolvedCatalog.relacion}
                     value={currentStudent.relacionCompaneros}
                     onToggle={(phrase) =>
                       onUpdateStudent(currentStudent.id, {
@@ -1094,14 +1213,14 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                     }
                   />
                 </div>
-              </div>
+              </fieldset>
 
               {/* IV. ESTUDIANTE Y APRENDIZAJE */}
-              <div className="space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-slate-200 pb-2">
+              <fieldset disabled={!canEditIV_VII_VIII} className={`space-y-4 ${!canEditIV_VII_VIII ? 'opacity-75' : ''}`}>
+                {renderBlockHeader('IV_VII_VIII', 'IV. Estudiante y aprendizaje', canEditIV_VII_VIII)}
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                   <div>
-                    <h4 className="text-sm font-bold text-[#0C4A6E]">IV. Estudiante y aprendizaje</h4>
-                    <p className="text-[11.5px] text-slate-600 mt-0.5">
+                    <p className="text-[11.5px] text-slate-600">
                       Equivalencia referencial: <strong>18–20 AD</strong>, <strong>14–17 A</strong>,{' '}
                       <strong>11–13 B</strong>, <strong>0–10 C</strong>. En el Word y ZIP oficial: Ciencias Sociales y DPCC van en <strong>Personal Social</strong>; Educación Religiosa y EPT van en <strong>Otras</strong>.
                     </p>
@@ -1134,11 +1253,21 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                     };
                     const activeExampleLevel = areaExampleTab[area] || entry.nota;
                     const examples = AREA_EJEMPLOS_CNEB[area]?.[activeExampleLevel] || [];
+                    const areaEditable = canEditArea(session, rolesConfigured, area, locks, tutorValidado);
 
                     return (
-                      <div key={area} className="p-3.5 rounded-lg border border-slate-200 bg-white">
+                      <fieldset
+                        key={area}
+                        disabled={!areaEditable}
+                        className={`p-3.5 rounded-lg border border-slate-200 bg-white ${
+                          !areaEditable ? 'opacity-70 bg-slate-50/50' : ''
+                        }`}
+                      >
                         <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                          <span className="text-xs font-bold text-[#0C4A6E]">{area}</span>
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0C4A6E]">
+                            {!areaEditable && <Lock className="w-3 h-3 text-slate-400" />}
+                            {area}
+                          </span>
                           <div className="flex items-center gap-2">
                             <input
                               type="number"
@@ -1241,7 +1370,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                             </div>
                           </div>
                         )}
-                      </div>
+                      </fieldset>
                     );
                   })}
                 </div>
@@ -1286,13 +1415,11 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                     Literal = obtiene información del texto · Inferencial = infiere e interpreta · Crítico = reflexiona y evalúa.
                   </p>
                 </div>
-              </div>
+              </fieldset>
 
               {/* V. ASISTENCIA Y PUNTUALIDAD */}
-              <div className="space-y-4">
-                <h4 className="text-sm font-bold text-[#0C4A6E] border-b border-slate-200 pb-1.5">
-                  V. Asistencia y puntualidad
-                </h4>
+              <fieldset disabled={!canEditV_VI} className={`space-y-4 ${!canEditV_VI ? 'opacity-75' : ''}`}>
+                {renderBlockHeader('V_VI', 'V. Asistencia y puntualidad', canEditV_VI)}
 
                 {/* Regularidad */}
                 <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/40">
@@ -1327,7 +1454,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                     className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md"
                   />
                   <PhraseChipsGrouped
-                    groups={ASISTENCIA_GROUPS}
+                    groups={resolvedCatalog.asistencia}
                     value={currentStudent.asisteObs}
                     onToggle={(p) =>
                       onUpdateStudent(currentStudent.id, {
@@ -1374,7 +1501,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                     className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md"
                   />
                   <PhraseChipsGrouped
-                    groups={PUNTUALIDAD_GROUPS}
+                    groups={resolvedCatalog.puntualidad}
                     value={currentStudent.puntualObs}
                     onToggle={(p) =>
                       onUpdateStudent(currentStudent.id, {
@@ -1421,20 +1548,18 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                     className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-md"
                   />
                   <SimplePhraseChips
-                    phrases={JUSTIFICA_PHRASES}
+                    phrases={resolvedCatalog.justifica}
                     value={currentStudent.justificaObs}
                     onSelect={(p) =>
                       onUpdateStudent(currentStudent.id, { justificaObs: p, personalizado: true })
                     }
                   />
                 </div>
-              </div>
+              </fieldset>
 
               {/* VI. NOTA DE CONDUCTA */}
-              <div className="space-y-3">
-                <h4 className="text-sm font-bold text-[#0C4A6E] border-b border-slate-200 pb-1.5">
-                  VI. Nota de conducta
-                </h4>
+              <fieldset disabled={!canEditV_VI} className={`space-y-3 ${!canEditV_VI ? 'opacity-75' : ''}`}>
+                {renderBlockHeader('V_VI', 'VI. Nota de conducta', canEditV_VI)}
                 <div className="flex flex-wrap items-center gap-3">
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -1500,7 +1625,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                     className="w-full p-2.5 text-sm bg-white border border-slate-300 rounded-lg"
                   />
                   <PhraseChipsGrouped
-                    groups={CONDUCTA_GROUPS}
+                    groups={resolvedCatalog.conducta}
                     value={currentStudent.conductaDescripcion}
                     onToggle={(p) =>
                       onUpdateStudent(currentStudent.id, {
@@ -1513,13 +1638,11 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                     }
                   />
                 </div>
-              </div>
+              </fieldset>
 
               {/* VII. BARRERAS Y APOYOS EDUCATIVOS */}
-              <div className="space-y-5">
-                <h4 className="text-sm font-bold text-[#0C4A6E] border-b border-slate-200 pb-1.5">
-                  VII. Barreras y apoyos educativos
-                </h4>
+              <fieldset disabled={!canEditIV_VII_VIII} className={`space-y-5 ${!canEditIV_VII_VIII ? 'opacity-75' : ''}`}>
+                {renderBlockHeader('IV_VII_VIII', 'VII. Barreras y apoyos educativos', canEditIV_VII_VIII)}
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-800 mb-1">
@@ -1537,7 +1660,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                     className="w-full p-2.5 text-sm bg-white border border-slate-300 rounded-lg"
                   />
                   <PhraseChipsGrouped
-                    groups={BARRERAS_GROUPS}
+                    groups={resolvedCatalog.barreras}
                     value={currentStudent.barreraEducativa}
                     onToggle={(p) =>
                       onUpdateStudent(currentStudent.id, {
@@ -1577,7 +1700,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                     className="w-full p-2.5 text-sm bg-white border border-slate-300 rounded-lg"
                   />
                   <PhraseChipsGrouped
-                    groups={APOYOS_GROUPS}
+                    groups={resolvedCatalog.apoyos}
                     value={currentStudent.apoyoRequerido}
                     onToggle={(p) =>
                       onUpdateStudent(currentStudent.id, {
@@ -1590,13 +1713,11 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                     toggleLabel="Ver catálogo completo de apoyos (pedagógicos, socioemocionales, familia, inclusión...)"
                   />
                 </div>
-              </div>
+              </fieldset>
 
               {/* VIII. RECOMENDACIONES PARA EL NUEVO GRADO */}
-              <div className="space-y-3">
-                <h4 className="text-sm font-bold text-[#0C4A6E] border-b border-slate-200 pb-1.5">
-                  VIII. Recomendaciones para el nuevo grado
-                </h4>
+              <fieldset disabled={!canEditIV_VII_VIII} className={`space-y-3 ${!canEditIV_VII_VIII ? 'opacity-75' : ''}`}>
+                {renderBlockHeader('IV_VII_VIII', 'VIII. Recomendaciones para el nuevo grado', canEditIV_VII_VIII)}
                 <CompetencyAdder
                   label="Recomendación por área y competencia (Currículo Nacional)"
                   areas={config.areasSeleccionadas}
@@ -1619,7 +1740,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                   className="w-full p-2.5 text-sm bg-white border border-slate-300 rounded-lg"
                 />
                 <PhraseChipsGrouped
-                  groups={RECOMENDACIONES_GROUPS}
+                  groups={resolvedCatalog.recomendaciones}
                   value={currentStudent.recomendaciones}
                   onToggle={(p) =>
                     onUpdateStudent(currentStudent.id, {
@@ -1631,7 +1752,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                   defaultOpen={false}
                   toggleLabel="Ver frases de recomendaciones (general, aprendizaje, socioemocional, familia, inclusión...)"
                 />
-              </div>
+              </fieldset>
             </div>
 
             {/* Bottom individual action bar matching the model */}
@@ -1706,10 +1827,11 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                       <td className="py-2.5 px-3">
                         <select
                           value={avg}
+                          disabled={!canEditIV_VII_VIII || session?.role === 'ROL_AREA'}
                           onChange={(e) =>
                             handleSetAllAreasForStudent(s, e.target.value as NivelLogro)
                           }
-                          className="h-8 px-2 text-xs font-semibold bg-white border border-slate-300 rounded-md"
+                          className="h-8 px-2 text-xs font-semibold bg-white border border-slate-300 rounded-md disabled:opacity-50"
                         >
                           <option value="AD">AD</option>
                           <option value="A">A</option>
@@ -1722,6 +1844,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                           type="number"
                           min={0}
                           max={20}
+                          disabled={!canEditV_VI}
                           value={s.conductaPuntaje}
                           onChange={(e) => {
                             const lvl = scoreToNivelLogro(e.target.value);
@@ -1731,19 +1854,20 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                               personalizado: true,
                             });
                           }}
-                          className="w-16 h-8 px-2 text-xs border border-slate-300 rounded-md tabular-nums"
+                          className="w-16 h-8 px-2 text-xs border border-slate-300 rounded-md tabular-nums disabled:opacity-50"
                         />
                       </td>
                       <td className="py-2.5 px-3">
                         <select
                           value={s.asisteRegularmente}
+                          disabled={!canEditV_VI}
                           onChange={(e) =>
                             onUpdateStudent(s.id, {
                               asisteRegularmente: e.target.value as FrecuenciaItem,
                               personalizado: true,
                             })
                           }
-                          className="h-8 px-2 text-xs bg-white border border-slate-300 rounded-md"
+                          className="h-8 px-2 text-xs bg-white border border-slate-300 rounded-md disabled:opacity-50"
                         >
                           {FRECUENCIAS.map((f) => (
                             <option key={f} value={f}>

@@ -1,14 +1,27 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Cloud, CloudOff, FolderArchive, Loader2, Save } from 'lucide-react';
+import {
+  AlertTriangle,
+  BookOpen,
+  Cloud,
+  CloudOff,
+  FolderArchive,
+  Loader2,
+  Save,
+  ShieldCheck,
+} from 'lucide-react';
 import type {
+  AuthSession,
+  BlockKey,
   BulkProfilePayload,
   ClassroomConfig,
   ClassroomData,
   ClassroomSummary,
   LocalBackupFilter,
+  PresetCatalog,
   SaveConflictInfo,
   ServerStatus,
   StudentRecord,
+  UserRole,
 } from './types';
 import {
   applyProfileToStudent,
@@ -18,6 +31,7 @@ import {
   matchesLocalBackupFilter,
   slugifyClassroomId,
 } from './lib/templates';
+import { ROLE_META } from './lib/roles';
 import { parseBackupJson } from './lib/exportSpreadsheet';
 import { Step1Classroom } from './components/Step1Classroom';
 import { Step2Students } from './components/Step2Students';
@@ -25,6 +39,8 @@ import { Step3BulkAndEdit } from './components/Step3BulkAndEdit';
 import { Step4Export } from './components/Step4Export';
 import { FichaPreview } from './components/FichaPreview';
 import { CloudSyncDrawer } from './components/CloudSyncDrawer';
+import { RoleAccessModal } from './components/RoleAccessModal';
+import { CatalogManagerModal } from './components/CatalogManagerModal';
 import { ThreeBackground } from './components/ThreeBackground';
 
 const LOCAL_CACHE_KEY = 'sanramon_anexo3_current_v1';
@@ -94,11 +110,28 @@ export default function App() {
   const [editPin, setEditPin] = useState('');
   const [conflictInfo, setConflictInfo] = useState<SaveConflictInfo | null>(null);
 
+  // Role-based auth session (kept strictly in React memory, never in localStorage)
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [roleModalOpen, setRoleModalOpen] = useState(false);
+  const [catalogModalOpen, setCatalogModalOpen] = useState(false);
+  const [catalog, setCatalog] = useState<PresetCatalog | null>(null);
+  const [savingBlock, setSavingBlock] = useState<BlockKey | null>(null);
+  const [blockToast, setBlockToast] = useState<string | null>(null);
+
   const autosaveTimerRef = useRef<number | null>(null);
   const classroomRef = useRef<ClassroomData>(classroom);
   const editPinRef = useRef<string>(editPin);
+  const sessionRef = useRef<AuthSession | null>(session);
   classroomRef.current = classroom;
   editPinRef.current = editPin;
+  sessionRef.current = session;
+
+  const rolesConfigured = Boolean(status?.roleAuth?.configured || status?.rolesConfigured);
+
+  const showBlockToast = useCallback((msg: string) => {
+    setBlockToast(msg);
+    window.setTimeout(() => setBlockToast(null), 4000);
+  }, []);
 
   // Fetch backend & Redis status
   const refreshStatus = useCallback(async () => {
@@ -132,9 +165,21 @@ export default function App() {
     }
   }, []);
 
+  const refreshCatalog = useCallback(async () => {
+    try {
+      const res = await fetch('/api/catalog', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = (await res.json()) as { ok: boolean; catalog?: PresetCatalog | null };
+      if (data.ok) setCatalog(data.catalog ?? null);
+    } catch {
+      // Keep default phrases if catalog endpoint unreachable
+    }
+  }, []);
+
   useEffect(() => {
     void refreshStatus();
-  }, [refreshStatus]);
+    void refreshCatalog();
+  }, [refreshStatus, refreshCatalog]);
 
   useEffect(() => {
     if (status?.redisConnected) {
@@ -157,7 +202,187 @@ export default function App() {
     }
   }, [classroom]);
 
-  // Save classroom to Upstash Redis (with revision conflict & optional edit PIN)
+  const authHeaders = useCallback((includeJson = true): Record<string, string> => {
+    const headers: Record<string, string> = {};
+    if (includeJson) headers['Content-Type'] = 'application/json';
+    if (editPinRef.current) headers['X-Aula-Pin'] = editPinRef.current;
+    if (sessionRef.current?.token) headers.Authorization = `Bearer ${sessionRef.current.token}`;
+    return headers;
+  }, []);
+
+  // Partial block save & server-side field-level merge (prevents silent overwrites across 127 users)
+  const handleSaveBlock = useCallback(
+    async (block: BlockKey, areaKey?: string): Promise<boolean> => {
+      const payload = classroomRef.current;
+      if (!status?.redisConnected) {
+        setSyncState('saved-local');
+        showBlockToast(`Bloque ${block.replace(/_/g, '–')} guardado localmente.`);
+        return false;
+      }
+      setSavingBlock(block);
+      setSyncError(null);
+      try {
+        const res = await fetch(`/api/aulas/${encodeURIComponent(payload.id)}/bloque`, {
+          method: 'PATCH',
+          headers: authHeaders(true),
+          body: JSON.stringify({
+            action: 'SAVE',
+            block,
+            areaKey,
+            baseRevision: payload.revision,
+            config: block === 'I' ? payload.config : undefined,
+            students: payload.students,
+            editorName: sessionRef.current?.displayName || payload.config.tutor,
+          }),
+        });
+        const result = await res.json();
+        if (res.status === 403 && result.code === 'EDIT_PIN_REQUIRED') {
+          setSyncState('error');
+          setSyncError(result.error);
+          setDrawerOpen(true);
+          return false;
+        }
+        if (res.status === 403 && (result.code === 'AUTH_REQUIRED' || result.code === 'ROLE_FORBIDDEN')) {
+          setSyncState('error');
+          setSyncError(result.error);
+          setRoleModalOpen(true);
+          return false;
+        }
+        if (res.status === 409 && result.conflict) {
+          setConflictInfo(result.conflict as SaveConflictInfo);
+          setSyncState('error');
+          setSyncError(result.error || 'Conflicto de edición detectado.');
+          return false;
+        }
+        if (!res.ok || !result.ok) {
+          throw new Error(result.error || 'No se pudo guardar el bloque.');
+        }
+        if (result.aula) {
+          const merged = normalizeClassroom(result.aula as ClassroomData);
+          setClassroom(merged);
+        }
+        if (result.summary) {
+          const savedSummary = result.summary as ClassroomSummary;
+          setSavedAulas((prev) => [
+            savedSummary,
+            ...prev.filter((item) => item.id !== savedSummary.id),
+          ]);
+        }
+        setSyncState('saved-cloud');
+        setIsDirty(false);
+        showBlockToast(
+          `Bloque ${block.replace(/_/g, '–')} fusionado y guardado (Rev. #${result.aula?.revision || 1}).`
+        );
+        void refreshAulas();
+        return true;
+      } catch (err) {
+        setSyncState('error');
+        setSyncError(err instanceof Error ? err.message : 'Error al guardar bloque.');
+        return false;
+      } finally {
+        setSavingBlock(null);
+      }
+    },
+    [status?.redisConnected, authHeaders, refreshAulas, showBlockToast]
+  );
+
+  const handleToggleValidate = useCallback(
+    async (nextValidated: boolean) => {
+      const payload = classroomRef.current;
+      if (!status?.redisConnected) {
+        setClassroom((prev) => ({
+          ...prev,
+          meta: {
+            revision: prev.revision || 1,
+            updatedAt: new Date().toISOString(),
+            ...prev.meta,
+            tutorValidado: nextValidated,
+            tutorValidadoPor: nextValidated ? prev.config.tutor || 'Tutor(a)' : '',
+            tutorValidadoAt: nextValidated ? new Date().toISOString() : '',
+          },
+        }));
+        return;
+      }
+      setSavingBlock('II_III');
+      setSyncError(null);
+      try {
+        const res = await fetch(`/api/aulas/${encodeURIComponent(payload.id)}/bloque`, {
+          method: 'PATCH',
+          headers: authHeaders(true),
+          body: JSON.stringify({
+            action: 'VALIDAR',
+            tutorValidado: nextValidated,
+          }),
+        });
+        const result = await res.json();
+        if (!res.ok || !result.ok) {
+          setSyncError(result.error || 'No se pudo cambiar la validación del aula.');
+          if (res.status === 403) setRoleModalOpen(true);
+          return;
+        }
+        if (result.aula) setClassroom(normalizeClassroom(result.aula as ClassroomData));
+        showBlockToast(
+          nextValidated ? 'Aula validada y cerrada por Tutoría.' : 'Aula reabierta para edición.'
+        );
+        void refreshAulas();
+      } catch {
+        setSyncError('Error de red al validar el aula.');
+      } finally {
+        setSavingBlock(null);
+      }
+    },
+    [status?.redisConnected, authHeaders, refreshAulas, showBlockToast]
+  );
+
+  const handleToggleBlockLock = useCallback(
+    async (block: BlockKey, nextLocked: boolean) => {
+      const payload = classroomRef.current;
+      if (!status?.redisConnected) {
+        setClassroom((prev) => ({
+          ...prev,
+          meta: {
+            revision: prev.revision || 1,
+            updatedAt: new Date().toISOString(),
+            ...prev.meta,
+            bloqueosPorRol: { ...(prev.meta?.bloqueosPorRol || {}), [block]: nextLocked },
+          },
+        }));
+        return;
+      }
+      setSavingBlock(block);
+      setSyncError(null);
+      try {
+        const res = await fetch(`/api/aulas/${encodeURIComponent(payload.id)}/bloque`, {
+          method: 'PATCH',
+          headers: authHeaders(true),
+          body: JSON.stringify({
+            action: 'LOCKS',
+            bloqueosPorRol: { [block]: nextLocked },
+          }),
+        });
+        const result = await res.json();
+        if (!res.ok || !result.ok) {
+          setSyncError(result.error || 'No se pudo actualizar el bloqueo.');
+          if (res.status === 403) setRoleModalOpen(true);
+          return;
+        }
+        if (result.aula) setClassroom(normalizeClassroom(result.aula as ClassroomData));
+        showBlockToast(
+          nextLocked
+            ? `Bloque ${block.replace(/_/g, '–')} bloqueado.`
+            : `Bloque ${block.replace(/_/g, '–')} desbloqueado.`
+        );
+        void refreshAulas();
+      } catch {
+        setSyncError('Error de red al actualizar el bloqueo.');
+      } finally {
+        setSavingBlock(null);
+      }
+    },
+    [status?.redisConnected, authHeaders, refreshAulas, showBlockToast]
+  );
+
+  // Save classroom to Upstash Redis (routes restricted roles automatically to partial block merge)
   const saveToCloud = useCallback(
     async (
       dataToSave?: ClassroomData,
@@ -170,21 +395,34 @@ export default function App() {
         setIsDirty(false);
         return false;
       }
+      // If a restricted role is signed in and no legacy PIN change is requested, merge only their block
+      const activeRole = sessionRef.current?.role;
+      if (
+        !opts?.newEditPin &&
+        !opts?.clearEditPin &&
+        activeRole &&
+        activeRole !== 'ROL_ADMIN'
+      ) {
+        const blockForRole: BlockKey =
+          activeRole === 'ROL_TUTOR'
+            ? 'II_III'
+            : activeRole === 'ROL_AUXILIAR'
+            ? 'V_VI'
+            : 'IV_VII_VIII';
+        return handleSaveBlock(blockForRole, sessionRef.current?.areaKey);
+      }
+
       setSyncState('saving');
       setSyncError(null);
       try {
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (editPinRef.current) {
-          headers['X-Aula-Pin'] = editPinRef.current;
-        }
         const res = await fetch(`/api/aulas/${encodeURIComponent(payload.id)}`, {
           method: 'PUT',
-          headers,
+          headers: authHeaders(true),
           body: JSON.stringify({
             config: payload.config,
             students: payload.students,
             baseRevision: payload.revision,
-            editorName: payload.config.tutor,
+            editorName: sessionRef.current?.displayName || payload.config.tutor,
             newEditPin: opts?.newEditPin,
             clearEditPin: opts?.clearEditPin,
             forceOverwrite: opts?.forceOverwrite,
@@ -203,6 +441,12 @@ export default function App() {
           setDrawerOpen(true);
           return false;
         }
+        if (res.status === 403 && result.code === 'ROLE_FORBIDDEN') {
+          setSyncState('error');
+          setSyncError(result.error || 'Inicia sesión con un rol autorizado.');
+          setRoleModalOpen(true);
+          return false;
+        }
         if (!res.ok || !result.ok) {
           throw new Error(result.error || 'No se pudo guardar en Upstash Redis.');
         }
@@ -215,6 +459,7 @@ export default function App() {
                 lastEditedBy: result.lastEditedBy,
                 hasEditPin: result.hasEditPin,
                 updatedAt: result.updatedAt || prev.updatedAt,
+                meta: result.meta || prev.meta,
               }
             : prev
         );
@@ -235,7 +480,117 @@ export default function App() {
         return false;
       }
     },
-    [status?.redisConnected, refreshAulas]
+    [status?.redisConnected, authHeaders, handleSaveBlock, refreshAulas]
+  );
+
+  // Role auth handlers
+  const handleRoleLogin = useCallback(
+    async (payload: {
+      role: UserRole;
+      pin: string;
+      areaKey?: string;
+      displayName: string;
+    }): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok || !data.token) {
+          return { ok: false, error: data.error || 'Clave incorrecta.' };
+        }
+        setSession({
+          token: data.token,
+          role: data.session.role,
+          areaKey: data.session.areaKey,
+          displayName: data.session.displayName,
+          expiresAt: data.session.expiresAt,
+        });
+        setSyncError(null);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Error de red al verificar tu clave.' };
+      }
+    },
+    []
+  );
+
+  const handleRoleLogout = useCallback(() => {
+    setSession(null);
+  }, []);
+
+  const handleSetupRolePin = useCallback(
+    async (payload: {
+      role: UserRole;
+      areaKey?: string;
+      newPin?: string;
+      currentAdminPin?: string;
+      clear?: boolean;
+    }): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        const res = await fetch('/api/auth/setup', {
+          method: 'POST',
+          headers: authHeaders(true),
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          return { ok: false, error: data.error || 'No se pudo guardar la clave del rol.' };
+        }
+        setStatus((prev) =>
+          prev
+            ? {
+                ...prev,
+                rolesConfigured: Boolean(data.roleAuth?.configured),
+                roleAuth: data.roleAuth,
+              }
+            : prev
+        );
+        if (data.token && data.session) {
+          setSession({
+            token: data.token,
+            role: data.session.role,
+            areaKey: data.session.areaKey,
+            displayName: data.session.displayName,
+            expiresAt: data.session.expiresAt,
+          });
+        }
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Error de red al guardar la clave.' };
+      }
+    },
+    [authHeaders]
+  );
+
+  const handleSaveCatalog = useCallback(
+    async (
+      nextCatalog: PresetCatalog | null,
+      reset = false
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (!status?.redisConnected) {
+        setCatalog(reset ? null : nextCatalog);
+        return { ok: true };
+      }
+      try {
+        const res = await fetch('/api/catalog', {
+          method: 'PUT',
+          headers: authHeaders(true),
+          body: JSON.stringify(reset ? { reset: true } : { catalog: nextCatalog }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          return { ok: false, error: data.error || 'No se pudo guardar el catálogo.' };
+        }
+        setCatalog(data.catalog ?? null);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Error de red al guardar el catálogo.' };
+      }
+    },
+    [status?.redisConnected, authHeaders]
   );
 
   // Debounced auto-save when classroom has students (avoids creating empty ghost aulas when browsing Step 1)
@@ -283,18 +638,20 @@ export default function App() {
   // Delete classroom from Upstash Redis
   const handleDeleteAula = async (id: string) => {
     try {
-      const headers: Record<string, string> = {};
-      if (editPinRef.current) {
-        headers['X-Aula-Pin'] = editPinRef.current;
-      }
       const res = await fetch(`/api/aulas/${encodeURIComponent(id)}`, {
         method: 'DELETE',
-        headers,
+        headers: authHeaders(false),
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 403 && data.code === 'EDIT_PIN_REQUIRED') {
         setSyncState('error');
         setSyncError(data.error || 'Ingresa la clave de edición para eliminar esta aula.');
+        return;
+      }
+      if (res.status === 403 && data.code === 'ROLE_FORBIDDEN') {
+        setSyncState('error');
+        setSyncError(data.error || 'Solo Admin / PIP puede eliminar aulas.');
+        setRoleModalOpen(true);
         return;
       }
       if (res.ok) {
@@ -498,11 +855,9 @@ export default function App() {
     if (status?.redisConnected) {
       for (const item of normalizedList) {
         try {
-          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-          if (editPinRef.current) headers['X-Aula-Pin'] = editPinRef.current;
           const res = await fetch(`/api/aulas/${encodeURIComponent(item.id)}`, {
             method: 'PUT',
-            headers,
+            headers: authHeaders(true),
             body: JSON.stringify({
               config: item.config,
               students: item.students,
@@ -720,12 +1075,40 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex items-center gap-3 shrink-0 md:self-center">
+            <div className="flex flex-wrap items-center gap-2 shrink-0 md:self-center">
+              <button
+                type="button"
+                onClick={() => setRoleModalOpen(true)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  session
+                    ? ROLE_META[session.role].badgeTone
+                    : rolesConfigured
+                    ? 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
+                    : 'bg-white border-sky-200 text-[#0C4A6E] hover:bg-sky-50'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                {session
+                  ? `${ROLE_META[session.role].shortLabel}${
+                      session.areaKey && session.areaKey !== 'ALL' ? ` · ${session.areaKey.split(' ')[0]}` : ''
+                    }`
+                  : rolesConfigured
+                  ? 'Ingresar por rol'
+                  : 'Roles y claves'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setCatalogModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                Catálogo
+              </button>
               {renderSyncLabel()}
               <button
                 type="button"
                 onClick={() => void saveToCloud()}
-                disabled={syncState === 'saving'}
+                disabled={syncState === 'saving' || savingBlock !== null}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E0F2FE] border border-[#7DD3FC] hover:bg-[#BAE6FD] text-[#0C4A6E] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Save className="w-3.5 h-3.5" />
@@ -733,6 +1116,12 @@ export default function App() {
               </button>
             </div>
           </div>
+
+          {blockToast && (
+            <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-900 shadow-sm">
+              {blockToast}
+            </div>
+          )}
 
           {conflictInfo && (
             <div className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-950 shadow-sm">
@@ -765,6 +1154,24 @@ export default function App() {
               </div>
             </div>
           )}
+
+          {/* Read-only notice for non-Admin roles in Steps 1 and 2 */}
+          {(step === 1 || step === 2) &&
+            rolesConfigured &&
+            session?.role !== 'ROL_ADMIN' && (
+              <div className="mb-4 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-[#0C4A6E] flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  En el Paso {step} solo <strong>Admin / PIP</strong> puede modificar la configuración del aula o la nómina SIAGIE. Puedes revisar los datos y pasar al <strong>Paso 3</strong> para editar tu bloque.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setRoleModalOpen(true)}
+                  className="px-2.5 py-1 rounded-md bg-white border border-sky-300 text-[#0369A1] font-semibold hover:bg-sky-100 cursor-pointer whitespace-nowrap"
+                >
+                  Cambiar rol
+                </button>
+              </div>
+            )}
 
           {/* Active step view */}
           {step === 1 && (
@@ -801,9 +1208,18 @@ export default function App() {
               config={classroom.config}
               students={classroom.students}
               selectedStudentIndex={selectedStudentIndex}
+              classroom={classroom}
+              session={session}
+              rolesConfigured={rolesConfigured}
+              catalog={catalog}
+              savingBlock={savingBlock}
               onSelectStudentIndex={setSelectedStudentIndex}
               onApplyBulk={applyBulk}
               onUpdateStudent={updateStudent}
+              onSaveBlock={handleSaveBlock}
+              onToggleBlockLock={(block, nextLocked) => void handleToggleBlockLock(block, nextLocked)}
+              onToggleValidate={(nextVal) => void handleToggleValidate(nextVal)}
+              onOpenCatalog={() => setCatalogModalOpen(true)}
               onBack={() => setStep(2)}
               onNext={() => setStep(4)}
             />
@@ -814,6 +1230,11 @@ export default function App() {
               classroom={classroom}
               selectedStudentIndex={selectedStudentIndex}
               redisConnected={Boolean(status?.redisConnected)}
+              session={session}
+              rolesConfigured={rolesConfigured}
+              savingMeta={savingBlock !== null}
+              onToggleBlockLock={(block, nextLocked) => void handleToggleBlockLock(block, nextLocked)}
+              onToggleValidate={(nextVal) => void handleToggleValidate(nextVal)}
               onSelectStudentIndex={setSelectedStudentIndex}
               onPrintSingle={(student) => triggerPrint([student])}
               onPrintAll={() => triggerPrint(classroom.students)}
@@ -879,6 +1300,27 @@ export default function App() {
         onCreateNewAula={handleCreateNewAula}
         onFetchLocalClassrooms={fetchClassroomsForLocal}
         isSaving={syncState === 'saving'}
+      />
+
+      {/* Role-based access & hashed key setup modal */}
+      <RoleAccessModal
+        open={roleModalOpen}
+        onClose={() => setRoleModalOpen(false)}
+        redisConnected={Boolean(status?.redisConnected)}
+        roleAuth={status?.roleAuth ?? null}
+        session={session}
+        onLogin={handleRoleLogin}
+        onLogout={handleRoleLogout}
+        onSetupRolePin={handleSetupRolePin}
+      />
+
+      {/* Editable / importable presets catalog modal */}
+      <CatalogManagerModal
+        open={catalogModalOpen}
+        onClose={() => setCatalogModalOpen(false)}
+        catalog={catalog}
+        canEdit={!rolesConfigured || session?.role === 'ROL_ADMIN'}
+        onSaveCatalog={handleSaveCatalog}
       />
     </>
   );
