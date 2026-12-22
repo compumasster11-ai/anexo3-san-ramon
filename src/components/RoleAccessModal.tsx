@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckCircle2, KeyRound, LogOut, ShieldCheck, X } from 'lucide-react';
 import type { AuthConfigStatus, AuthSession, UserRole } from '../types';
 import { ROLE_LIST, ROLE_META } from '../lib/roles';
@@ -36,15 +36,20 @@ export const RoleAccessModal: React.FC<RoleAccessModalProps> = ({
   onLogout,
   onSetupRolePin,
 }) => {
-  const [tab, setTab] = useState<'login' | 'setup'>(
-    roleAuth?.configured ? 'login' : 'setup'
-  );
+  const [tab, setTab] = useState<'login' | 'setup'>('login');
   const [selectedRole, setSelectedRole] = useState<UserRole>('ROL_TUTOR');
   const [areaKey, setAreaKey] = useState<string>('ALL');
   const [displayName, setDisplayName] = useState('');
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setTab('login');
+      setFeedback(null);
+    }
+  }, [open]);
 
   // Admin setup state
   const [setupRole, setSetupRole] = useState<UserRole>(

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
   Clock,
@@ -76,6 +76,15 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
   const [newPinDraft, setNewPinDraft] = useState('');
   const [drawerNotice, setDrawerNotice] = useState<string | null>(null);
   const [backingUp, setBackingUp] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setConfirmDeleteId(null);
+      setDeletingId(null);
+    }
+  }, [open]);
 
   if (!open) return null;
 
@@ -487,59 +496,105 @@ export const CloudSyncDrawer: React.FC<CloudSyncDrawerProps> = ({
                 <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
                   {savedAulas.map((aula) => {
                     const isActive = aula.id === currentAula.id;
+                    const isConfirmingDelete = confirmDeleteId === aula.id;
+                    const isDeleting = deletingId === aula.id;
                     const sedeMeta = getSedeAndTurno(aula.sede);
                     return (
                       <div
                         key={aula.id}
-                        className={`p-3.5 flex items-start justify-between gap-3 ${
-                          isActive ? 'bg-[#E0F2FE]' : 'bg-white hover:bg-slate-50'
+                        className={`p-3.5 ${
+                          isConfirmingDelete
+                            ? 'bg-red-50'
+                            : isActive
+                            ? 'bg-[#E0F2FE]'
+                            : 'bg-white hover:bg-slate-50'
                         }`}
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="text-sm font-semibold text-slate-900 truncate flex items-center gap-1.5">
-                            {(aula.hasEditPin || status?.globalPinConfigured) && (
-                              <Lock
-                                className="w-3.5 h-3.5 text-amber-700 shrink-0"
-                                aria-label="Protegida con clave"
-                              />
-                            )}
-                            <span className="truncate">
-                              {aula.grado} &ldquo;{aula.seccion}&rdquo;
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-semibold text-slate-900 truncate flex items-center gap-1.5">
+                              {(aula.hasEditPin || status?.globalPinConfigured) && (
+                                <Lock
+                                  className="w-3.5 h-3.5 text-amber-700 shrink-0"
+                                  aria-label="Protegida con clave"
+                                />
+                              )}
+                              <span className="truncate">
+                                {aula.grado} &ldquo;{aula.seccion}&rdquo;
+                              </span>
+                            </div>
+                            <div className="text-xs text-slate-600 mt-0.5 tabular-nums">
+                              {sedeMeta.displayLabel} · {aula.studentCount} alumnos
+                            </div>
+                            <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums truncate">
+                              {aula.lastEditedBy || aula.tutor
+                                ? `Editó: ${aula.lastEditedBy || aula.tutor} · `
+                                : ''}
+                              Rev. #{aula.revision || 1} · {formatDate(aula.updatedAt)}
+                            </div>
+                          </div>
+                          {!isConfirmingDelete && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await onLoadAula(aula.id);
+                                  onClose();
+                                }}
+                                title="Abrir aula"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#0369A1] hover:bg-blue-100 rounded-md cursor-pointer"
+                              >
+                                <FolderOpen className="w-3.5 h-3.5" />
+                                Abrir
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(aula.id)}
+                                title="Eliminar aula"
+                                aria-label={`Eliminar ${aula.grado} ${aula.seccion}`}
+                                className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-md cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {isConfirmingDelete && (
+                          <div className="mt-2.5 pt-2.5 border-t border-red-200 flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-red-900">
+                              ¿Eliminar esta aula?
                             </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={() => {
+                                  void (async () => {
+                                    setDeletingId(aula.id);
+                                    try {
+                                      await onDeleteAula(aula.id);
+                                    } finally {
+                                      setDeletingId(null);
+                                      setConfirmDeleteId(null);
+                                    }
+                                  })();
+                                }}
+                                className="px-2.5 py-1 rounded-md bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                              >
+                                {isDeleting ? 'Eliminando...' : 'Sí'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="px-2.5 py-1 rounded-md bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                              >
+                                No
+                              </button>
+                            </div>
                           </div>
-                          <div className="text-xs text-slate-600 mt-0.5 tabular-nums">
-                            {sedeMeta.displayLabel} · {aula.studentCount} alumnos
-                          </div>
-                          <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums truncate">
-                            {aula.lastEditedBy || aula.tutor
-                              ? `Editó: ${aula.lastEditedBy || aula.tutor} · `
-                              : ''}
-                            Rev. #{aula.revision || 1} · {formatDate(aula.updatedAt)}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await onLoadAula(aula.id);
-                              onClose();
-                            }}
-                            title="Abrir aula"
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#0369A1] hover:bg-blue-100 rounded-md cursor-pointer"
-                          >
-                            <FolderOpen className="w-3.5 h-3.5" />
-                            Abrir
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void onDeleteAula(aula.id)}
-                            title="Eliminar aula"
-                            aria-label={`Eliminar ${aula.grado} ${aula.seccion}`}
-                            className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-md cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                        )}
                       </div>
                     );
                   })}
