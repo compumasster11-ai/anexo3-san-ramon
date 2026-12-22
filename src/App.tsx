@@ -982,35 +982,47 @@ export default function App() {
   const renderSyncLabel = () => {
     if (syncState === 'saving') {
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 whitespace-nowrap">
-          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          Guardando...
+        <span
+          className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 bg-white text-slate-700 shrink-0"
+          title="Guardando..."
+          aria-label="Guardando..."
+        >
+          <Loader2 className="w-4 h-4 animate-spin" />
         </span>
       );
     }
     if (syncState === 'error') {
+      const msg = syncError ? `Error de sincronización: ${syncError}` : 'Error de sincronización';
       return (
         <span
-          className="inline-flex items-center gap-1.5 text-xs text-red-700 font-medium whitespace-nowrap"
-          title={syncError || undefined}
+          className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-red-200 bg-red-50 text-red-700 shrink-0"
+          title={msg}
+          aria-label={msg}
         >
-          <CloudOff className="w-3.5 h-3.5" />
-          Error de sincronización
+          <CloudOff className="w-4 h-4" />
         </span>
       );
     }
     if (status?.redisConnected) {
+      const msg =
+        syncState === 'saved-cloud' ? 'Guardado en Upstash Redis' : 'Upstash Redis conectado';
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs text-emerald-800 font-medium whitespace-nowrap">
-          <Cloud className="w-3.5 h-3.5" />
-          {syncState === 'saved-cloud' ? 'Guardado en Upstash Redis' : 'Upstash Redis conectado'}
+        <span
+          className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 shrink-0"
+          title={msg}
+          aria-label={msg}
+        >
+          <Cloud className="w-4 h-4" />
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 whitespace-nowrap">
-        <CloudOff className="w-3.5 h-3.5" />
-        Guardado local
+      <span
+        className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 bg-white text-slate-600 shrink-0"
+        title="Guardado local"
+        aria-label="Guardado local"
+      >
+        <CloudOff className="w-4 h-4" />
       </span>
     );
   };
