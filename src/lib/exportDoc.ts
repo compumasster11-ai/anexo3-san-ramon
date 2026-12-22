@@ -37,7 +37,12 @@ const CONTENT_WIDTH = PAGE_WIDTH - MARGIN_X * 2; // 10466 twips
 const FONT = 'Arial';
 const CREST_URL = '/assets/aistudio/INSIGNIA_db8811a1.png';
 
-const SOLID_BORDER = { style: BorderStyle.SINGLE, size: 6, color: '000000' } as const;
+const NAVY = '0B3B60';
+const NAVY_DARK = '082F49';
+const ICE_BLUE = 'E6F0F8';
+const GOLD = 'C89211';
+
+const SOLID_BORDER = { style: BorderStyle.SINGLE, size: 6, color: NAVY } as const;
 const NO_BORDER = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' } as const;
 
 const ALL_SOLID_BORDERS = {
@@ -148,16 +153,22 @@ function multiLineParagraphs(text: string, size = 16): Paragraph[] {
 }
 
 function sectionHeader(text: string, spaceBefore = 120): Paragraph {
-  return para([run(text, { bold: true, size: 18 })], {
-    spaceBefore,
-    spaceAfter: 45,
-    line: 215,
+  return new Paragraph({
+    children: [run(text, { bold: true, size: 18, color: NAVY_DARK })],
     keepNext: true,
+    border: {
+      bottom: { style: BorderStyle.SINGLE, size: 6, color: GOLD, space: 2 },
+    },
+    spacing: {
+      before: spaceBefore,
+      after: 45,
+      line: 215,
+    },
   });
 }
 
 function boxLabel(text: string, spaceBefore = 70): Paragraph {
-  return para([run(text, { size: 15 })], {
+  return para([run(text, { bold: true, size: 15, color: NAVY_DARK })], {
     spaceBefore,
     spaceAfter: 25,
     line: 205,
@@ -347,13 +358,13 @@ function buildTitleBanner(config: ClassroomConfig, crestBytes: Uint8Array | null
             verticalAlign: VerticalAlign.CENTER,
             margins: { top: 75, bottom: 35, left: 40, right: 40 },
             children: [
-              para([run('ANEXO N.° 3', { bold: true, size: 21 })], {
+              para([run('ANEXO N.° 3', { bold: true, size: 21, color: NAVY_DARK })], {
                 align: AlignmentType.CENTER,
                 spaceAfter: 20,
                 line: 225,
               }),
               para(
-                [run('FICHA DE TRAYECTORIA EDUCATIVA DEL ESTUDIANTE', { bold: true, size: 20 })],
+                [run('FICHA DE TRAYECTORIA EDUCATIVA DEL ESTUDIANTE', { bold: true, size: 20, color: NAVY_DARK })],
                 {
                   align: AlignmentType.CENTER,
                   spaceAfter: 22,
@@ -364,7 +375,7 @@ function buildTitleBanner(config: ClassroomConfig, crestBytes: Uint8Array | null
                 [
                   run(
                     `I.E. Emblemática “San Ramón” — Cajamarca · AÑO ${config.anio || '2026'}`,
-                    { bold: true, size: 17, color: '0C4A6E' }
+                    { bold: true, size: 17, color: NAVY }
                   ),
                 ],
                 {
@@ -436,10 +447,10 @@ function buildStudentChildren(
         new TableCell({
           width: { size: s1L, type: WidthType.DXA },
           borders: ALL_SOLID_BORDERS,
-          shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F1F5F9' },
+          shading: { type: ShadingType.CLEAR, color: 'auto', fill: ICE_BLUE },
           margins: CELL_MARGIN_COMPACT,
           verticalAlign: VerticalAlign.CENTER,
-          children: [para([run(`•  ${label}`, { size: 15 })], { line: 200 })],
+          children: [para([run(`•  ${label}`, { bold: true, size: 15, color: NAVY_DARK })], { line: 200 })],
         }),
         new TableCell({
           width: { size: s1R, type: WidthType.DXA },
@@ -488,10 +499,11 @@ function buildStudentChildren(
           new TableCell({
             width: { size: s2Item, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: NAVY },
             margins: CELL_MARGIN_COMPACT,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('ÍTEMS', { bold: true, size: 16 })], {
+              para([run('ÍTEMS', { bold: true, size: 16, color: 'FFFFFF' })], {
                 align: AlignmentType.CENTER,
               }),
             ],
@@ -500,10 +512,11 @@ function buildStudentChildren(
             width: { size: s2Alt * 3, type: WidthType.DXA },
             columnSpan: 3,
             borders: ALL_SOLID_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: NAVY },
             margins: CELL_MARGIN_COMPACT,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('Alternativas', { bold: true, size: 16 })], {
+              para([run('Alternativas', { bold: true, size: 16, color: 'FFFFFF' })], {
                 align: AlignmentType.CENTER,
               }),
             ],
@@ -511,10 +524,11 @@ function buildStudentChildren(
           new TableCell({
             width: { size: s2Obs, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: NAVY },
             margins: CELL_MARGIN_COMPACT,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('Observaciones', { bold: true, size: 16 })], {
+              para([run('Observaciones', { bold: true, size: 16, color: 'FFFFFF' })], {
                 align: AlignmentType.CENTER,
               }),
             ],
@@ -694,19 +708,21 @@ function buildStudentChildren(
           new TableCell({
             width: { size: s4L, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: NAVY },
             margins: areaMargin,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('Áreas', { bold: true, size: 15 })], { align: AlignmentType.CENTER }),
+              para([run('Áreas', { bold: true, size: 15, color: 'FFFFFF' })], { align: AlignmentType.CENTER }),
             ],
           }),
           new TableCell({
             width: { size: s4R, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: NAVY },
             margins: areaMargin,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('Calificación y descripción de los logros obtenidos', { bold: true, size: 15 })], {
+              para([run('Calificación y descripción de los logros obtenidos', { bold: true, size: 15, color: 'FFFFFF' })], {
                 align: AlignmentType.CENTER,
               }),
             ],
@@ -740,9 +756,10 @@ function buildStudentChildren(
             new TableCell({
               width: { size: s4L, type: WidthType.DXA },
               borders: ALL_SOLID_BORDERS,
+              shading: { type: ShadingType.CLEAR, color: 'auto', fill: ICE_BLUE },
               margins: areaMargin,
               verticalAlign: VerticalAlign.CENTER,
-              children: [para([run(row.label, { bold: true, size: areaFont })], { line: 190 })],
+              children: [para([run(row.label, { bold: true, size: areaFont, color: NAVY_DARK })], { line: 190 })],
             }),
             new TableCell({
               width: { size: s4R, type: WidthType.DXA },
@@ -804,20 +821,22 @@ function buildStudentChildren(
             width: { size: s5Item, type: WidthType.DXA },
             rowSpan: 2,
             borders: ALL_SOLID_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: NAVY },
             margins: CELL_MARGIN_TINY,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('ÍTEMS', { bold: true, size: 15 })], { align: AlignmentType.CENTER }),
+              para([run('ÍTEMS', { bold: true, size: 15, color: 'FFFFFF' })], { align: AlignmentType.CENTER }),
             ],
           }),
           new TableCell({
             width: { size: s5Freq * 3, type: WidthType.DXA },
             columnSpan: 3,
             borders: ALL_SOLID_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: NAVY },
             margins: CELL_MARGIN_TINY,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('Alternativas', { bold: true, size: 15 })], {
+              para([run('Alternativas', { bold: true, size: 15, color: 'FFFFFF' })], {
                 align: AlignmentType.CENTER,
               }),
             ],
@@ -826,10 +845,11 @@ function buildStudentChildren(
             width: { size: s5Desc, type: WidthType.DXA },
             rowSpan: 2,
             borders: ALL_SOLID_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: NAVY },
             margins: CELL_MARGIN_TINY,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('Describa brevemente', { bold: true, size: 15 })], {
+              para([run('Describa brevemente', { bold: true, size: 15, color: 'FFFFFF' })], {
                 align: AlignmentType.CENTER,
               }),
             ],
@@ -843,19 +863,21 @@ function buildStudentChildren(
           new TableCell({
             width: { size: s5Freq, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: ICE_BLUE },
             margins: CELL_MARGIN_TINY,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('Siempre', { bold: true, size: 14 })], { align: AlignmentType.CENTER }),
+              para([run('Siempre', { bold: true, size: 14, color: NAVY_DARK })], { align: AlignmentType.CENTER }),
             ],
           }),
           new TableCell({
             width: { size: s5Freq, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: ICE_BLUE },
             margins: CELL_MARGIN_TINY,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('Ocasionalmente', { bold: true, size: 14 })], {
+              para([run('Ocasionalmente', { bold: true, size: 14, color: NAVY_DARK })], {
                 align: AlignmentType.CENTER,
               }),
             ],
@@ -863,10 +885,11 @@ function buildStudentChildren(
           new TableCell({
             width: { size: s5Freq, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: ICE_BLUE },
             margins: CELL_MARGIN_TINY,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('Casi Nunca', { bold: true, size: 14 })], {
+              para([run('Casi Nunca', { bold: true, size: 14, color: NAVY_DARK })], {
                 align: AlignmentType.CENTER,
               }),
             ],
@@ -907,10 +930,11 @@ function buildStudentChildren(
           new TableCell({
             width: { size: s6L, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: NAVY },
             margins: CELL_MARGIN_TINY,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('Nota obtenida', { bold: true, size: 15 })], {
+              para([run('Nota obtenida', { bold: true, size: 15, color: 'FFFFFF' })], {
                 align: AlignmentType.CENTER,
               }),
             ],
@@ -918,10 +942,11 @@ function buildStudentChildren(
           new TableCell({
             width: { size: s6R, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: NAVY },
             margins: CELL_MARGIN_TINY,
             verticalAlign: VerticalAlign.CENTER,
             children: [
-              para([run('Descripción', { bold: true, size: 15 })], {
+              para([run('Descripción', { bold: true, size: 15, color: 'FFFFFF' })], {
                 align: AlignmentType.CENTER,
               }),
             ],
@@ -934,6 +959,7 @@ function buildStudentChildren(
           new TableCell({
             width: { size: s6L, type: WidthType.DXA },
             borders: ALL_SOLID_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: ICE_BLUE },
             margins: { top: 60, bottom: 60, left: 70, right: 70 },
             verticalAlign: VerticalAlign.CENTER,
             children: [
@@ -941,7 +967,7 @@ function buildStudentChildren(
                 [
                   run(
                     `${student.conductaNota}${student.conductaPuntaje ? ` (${student.conductaPuntaje}/20)` : ''}`,
-                    { bold: true, size: 16 }
+                    { bold: true, size: 16, color: NAVY_DARK }
                   ),
                 ],
                 { align: AlignmentType.CENTER }

@@ -198,16 +198,16 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
 
   if (!students.length) {
     return (
-      <section className="bg-white border border-[#BAE6FD] rounded-xl p-8 text-center">
-        <h2 className="text-lg font-bold text-[#0C4A6E]">No hay fichas para exportar</h2>
-        <p className="text-sm text-slate-600 mt-1">
+      <section className="plantilla-bg border border-[#94B8D3] border-t-4 border-t-[#0B3B60] rounded-xl p-8 text-center shadow-sm">
+        <h2 className="text-lg font-bold text-[#082F49]">No hay fichas para exportar</h2>
+        <p className="text-sm text-slate-700 mt-1">
           Agrega estudiantes en el Paso 2 para generar sus fichas en Word, PDF o Excel.
         </p>
         <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0369A1] text-white text-sm font-semibold cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0B3B60] hover:bg-[#082F49] text-white text-sm font-semibold cursor-pointer shadow-sm"
           >
             <ArrowLeft className="w-4 h-4" />
             Volver al Paso 3
@@ -244,18 +244,18 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
   return (
     <div className="space-y-6">
       {/* Download actions card */}
-      <section className="bg-white border border-[#BAE6FD] rounded-xl p-6 md:p-8">
+      <section className="plantilla-bg border border-[#94B8D3] border-t-4 border-t-[#0B3B60] rounded-xl p-6 md:p-8 shadow-sm">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <h2 className="text-xl font-bold text-[#0C4A6E] tracking-tight">
+            <h2 className="text-xl font-bold text-[#082F49] tracking-tight">
               Revisar y descargar fichas
             </h2>
-            <p className="text-sm text-slate-600 mt-1 tabular-nums">
+            <p className="text-sm text-slate-700 mt-1 tabular-nums">
               {sedeInfo.displayLabel} · {config.grado} &ldquo;{config.seccion}&rdquo; · {students.length} estudiantes · 8 filas oficiales Anexo N.° 3
             </p>
           </div>
-          <div className="text-xs text-slate-600 bg-sky-50 border border-sky-200 rounded-lg px-3 py-2">
-            Firma al pie: <strong className="text-[#0C4A6E]">{tutorSig.displayLine}</strong>
+          <div className="text-xs font-medium text-slate-800 bg-[#EAF3FA] border border-[#94B8D3] rounded-lg px-3 py-2">
+            Firma al pie: <strong className="text-[#082F49]">{tutorSig.displayLine}</strong>
           </div>
         </div>
 
@@ -326,12 +326,12 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
           </div>
 
           {/* Whole classroom download */}
-          <div className="flex flex-col justify-between p-4 rounded-lg bg-[#E0F2FE] border border-[#BAE6FD] gap-3">
+          <div className="flex flex-col justify-between p-4 rounded-lg bg-[#EAF3FA] border border-[#0B3B60]/40 gap-3">
             <div>
-              <div className="text-xs font-semibold text-[#0369A1] tabular-nums">
+              <div className="text-xs font-bold text-[#0B3B60] tabular-nums">
                 Todo el aula ({students.length} fichas)
               </div>
-              <div className="text-sm font-semibold text-[#0C4A6E] mt-0.5">
+              <div className="text-sm font-bold text-[#082F49] mt-0.5">
                 Formato oficial MINEDU: 2 páginas A4 exactas por estudiante
               </div>
             </div>
@@ -340,7 +340,7 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
                 type="button"
                 disabled={exporting !== null}
                 onClick={() => void handleDownloadWord('zip')}
-                className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-lg bg-[#0C4A6E] hover:bg-[#082F49] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-lg bg-[#082F49] hover:bg-[#051F31] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shadow-sm"
               >
                 <FolderArchive className="w-4 h-4" />
                 {exporting === 'zip' ? 'Empaquetando...' : 'Carpeta (.zip)'}
@@ -349,7 +349,7 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
                 type="button"
                 disabled={exporting !== null}
                 onClick={() => void handleDownloadWord('all')}
-                className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-lg bg-[#0369A1] hover:bg-[#075985] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-lg bg-[#0B3B60] hover:bg-[#082F49] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shadow-sm"
               >
                 <FileDown className="w-4 h-4" />
                 {exporting === 'all' ? 'Generando...' : 'Word (.docx)'}
@@ -357,7 +357,7 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
               <button
                 type="button"
                 onClick={onPrintAll}
-                className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-lg bg-white border-2 border-[#0B3B60] text-[#082F49] hover:bg-sky-100 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Printer className="w-4 h-4" />
                 PDF / Imprimir

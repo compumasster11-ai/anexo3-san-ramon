@@ -17,7 +17,7 @@
 @layer base {
   body {
     font-family: var(--font-sans);
-    background: linear-gradient(180deg, #CFEAFA 0%, #E4F3FC 48%, #EEF8FE 100%);
+    background: linear-gradient(180deg, #C7E3F5 0%, #DFEFFA 48%, #EBF5FC 100%);
     background-attachment: fixed;
     color: #0F172A;
     min-height: 100vh;
@@ -36,9 +36,9 @@
 /* Official A4 Sheet preview on screen */
 .anexo-sheet {
   background: #ffffff;
-  color: #111827;
+  color: #000000;
   font-family: Calibri, "DM Sans", Arial, sans-serif;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 6px 24px rgba(8, 47, 73, 0.14), 0 0 0 1px rgba(11, 59, 96, 0.22);
 }
 
 .anexo-sheet table {
@@ -48,7 +48,7 @@
 
 .anexo-sheet th,
 .anexo-sheet td {
-  border: 1px solid #1e293b;
+  border: 1px solid #0B3B60;
   vertical-align: top;
 }
 
@@ -110,8 +110,16 @@
     page-break-after: avoid;
   }
 
+  .print-ficha-hdr {
+    background: #0B3B60 !important;
+    color: #ffffff !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
   .print-ficha-sec {
-    background: #f1f5f9 !important;
+    background: #E6F0F8 !important;
+    color: #0B3B60 !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
@@ -124,7 +132,7 @@
 
   .print-ficha-tbl th,
   .print-ficha-tbl td {
-    border: 1px solid #000000 !important;
+    border: 1px solid #0B3B60 !important;
     padding: 3px 5px !important;
     vertical-align: top !important;
   }
@@ -147,6 +155,37 @@
 
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
+}
+
+/* Custom San Ramón watercolor background for Step 1–4 white cards ("plantillas") */
+.plantilla-bg {
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.22)),
+    url('/assets/aistudio/image_57c5de35.png');
+  background-size: cover;
+  background-position: center bottom;
+  background-repeat: no-repeat;
+}
+
+.plantilla-bg-subtle {
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0.35)),
+    url('/assets/aistudio/image_57c5de35.png');
+  background-size: cover;
+  background-position: center center;
+  background-repeat: no-repeat;
+}
+
+.plantilla-bg-top {
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.85) 60%, #ffffff 100%),
+    url('/assets/aistudio/image_57c5de35.png');
+  background-size: 100% auto;
+  background-position: center top;
+  background-repeat: no-repeat;
 }
 
 @media (prefers-reduced-motion: reduce) {

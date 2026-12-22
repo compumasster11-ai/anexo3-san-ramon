@@ -101,12 +101,12 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
 
   return (
     <div className="space-y-6">
-      <section className="bg-white border border-[#BAE6FD] rounded-xl p-6 md:p-8">
+      <section className="plantilla-bg border border-[#94B8D3] border-t-4 border-t-[#0B3B60] rounded-xl p-6 md:p-8 shadow-sm">
         <div className="mb-6">
-          <h2 className="text-xl font-bold text-[#0C4A6E] tracking-tight">
+          <h2 className="text-xl font-bold text-[#082F49] tracking-tight">
             ¿De qué aula son las fichas?
           </h2>
-          <p className="text-sm text-slate-600 mt-1">
+          <p className="text-sm text-slate-700 mt-1">
             Selecciona el local, grado y sección real de la I.E.E. &ldquo;San Ramón&rdquo; (población escolar 2026: 80 secciones · 2,516 estudiantes).
           </p>
         </div>
@@ -114,7 +114,7 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
         <div className="space-y-6">
           {/* Local y turno (Secundaria) */}
           <div>
-            <label className="block text-sm font-medium text-slate-800 mb-2">
+            <label className="block text-sm font-semibold text-[#0F172A] mb-2">
               Secundaria — Local y turno
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -128,14 +128,14 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
                     onClick={() => handleSedeChange(s)}
                     className={`text-left px-3.5 py-2.5 rounded-lg border transition-colors cursor-pointer ${
                       active
-                        ? 'bg-[#0369A1] border-[#0369A1] text-white'
-                        : 'bg-white border-slate-300 text-slate-800 hover:bg-sky-50 hover:border-[#0284C7]'
+                        ? 'bg-[#0B3B60] border-[#0B3B60] text-white shadow-sm'
+                        : 'bg-white border-slate-400 text-slate-900 hover:bg-[#EAF3FA] hover:border-[#0B3B60]'
                     }`}
                   >
-                    <div className="text-sm font-semibold leading-tight">{info.title}</div>
+                    <div className="text-sm font-bold leading-tight">{info.title}</div>
                     <div
-                      className={`text-xs mt-0.5 tabular-nums ${
-                        active ? 'text-sky-100' : 'text-slate-500'
+                      className={`text-xs font-medium mt-0.5 tabular-nums ${
+                        active ? 'text-sky-100' : 'text-slate-700'
                       }`}
                     >
                       {info.subtitle}
@@ -252,10 +252,10 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
                           ? `Sección ${seccion}: ${formatGradesShort(meta.grades)}`
                           : `Sección ${seccion}`
                       }
-                      className={`h-9 px-3 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
+                      className={`h-9 px-3 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
                         active
-                          ? 'bg-[#0369A1] border-[#0369A1] text-white'
-                          : 'bg-white border-slate-300 text-slate-800 hover:bg-sky-50 hover:border-[#0284C7]'
+                          ? 'bg-[#0B3B60] border-[#0B3B60] text-white shadow-sm'
+                          : 'bg-white border-slate-400 text-slate-900 hover:bg-[#EAF3FA] hover:border-[#0B3B60]'
                       }`}
                     >
                       {seccion} · {count}
@@ -266,7 +266,7 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
 
               {allSedeSections.some((s) => !realSections.some((r) => r.seccion === s.seccion)) && (
                 <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                  <span className="text-xs text-slate-500">
+                  <span className="text-xs font-medium text-slate-700">
                     En otros grados de este local:
                   </span>
                   {allSedeSections
@@ -277,7 +277,7 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
                         type="button"
                         onClick={() => handleSectionSelect(seccion)}
                         title={`Cambiar a ${seccion} (${formatGradesShort(grades)})`}
-                        className="h-8 px-2.5 text-xs font-medium rounded-lg border border-dashed border-slate-300 bg-slate-50 text-slate-600 hover:bg-sky-50 hover:border-[#0284C7] hover:text-[#0C4A6E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        className="h-8 px-2.5 text-xs font-medium rounded-lg border border-dashed border-slate-400 bg-slate-50 text-slate-800 hover:bg-[#EAF3FA] hover:border-[#0B3B60] hover:text-[#0B3B60] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         {seccion} ({formatGradesShort(grades)})
                       </button>
@@ -286,16 +286,16 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
               )}
 
               {/* Official reference table matching the exact school distribution */}
-              <div className="rounded-lg border border-sky-200 bg-sky-50/50 overflow-hidden">
+              <div className="rounded-lg border border-[#0B3B60]/30 bg-white overflow-hidden">
                 <table className="w-full text-xs text-left border-collapse">
                   <thead>
-                    <tr className="bg-sky-100/70 text-[#0C4A6E] border-b border-sky-200">
-                      <th className="py-1.5 px-3 font-semibold">Local</th>
-                      <th className="py-1.5 px-3 font-semibold">Sección</th>
-                      <th className="py-1.5 px-3 font-semibold">Grados</th>
+                    <tr className="bg-[#0B3B60] text-white border-b border-[#0B3B60]">
+                      <th className="py-2 px-3 font-semibold">Local</th>
+                      <th className="py-2 px-3 font-semibold">Sección</th>
+                      <th className="py-2 px-3 font-semibold">Grados</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-sky-100 text-slate-700">
+                  <tbody className="divide-y divide-slate-200 text-slate-800">
                     {config.sede === 'Sede Chontapaccha' && (
                       <>
                         <tr>
@@ -373,13 +373,13 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
       </section>
 
       {/* Areas selection */}
-      <section className="bg-white border border-[#BAE6FD] rounded-xl p-6 md:p-8">
+      <section className="plantilla-bg border border-[#94B8D3] border-t-4 border-t-[#0B3B60] rounded-xl p-6 md:p-8 shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
           <div>
-            <h2 className="text-lg font-bold text-[#0C4A6E] tracking-tight">
+            <h2 className="text-lg font-bold text-[#082F49] tracking-tight">
               Áreas curriculares a incluir (Sección IV)
             </h2>
-            <p className="text-sm text-slate-600 mt-0.5 tabular-nums">
+            <p className="text-sm text-slate-700 mt-0.5 tabular-nums">
               {config.areasSeleccionadas.length} de {availableAreas.length} áreas CNEB · al exportar se agrupan en las 8 filas oficiales del Anexo N.° 3
             </p>
           </div>
@@ -387,7 +387,7 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
             <button
               type="button"
               onClick={selectAllAreas}
-              className="text-[#0369A1] hover:text-[#0C4A6E] font-medium underline underline-offset-2 cursor-pointer whitespace-nowrap"
+              className="text-[#0B3B60] hover:text-[#082F49] font-semibold underline underline-offset-2 cursor-pointer whitespace-nowrap"
             >
               Marcar todas (11 áreas CNEB)
             </button>
@@ -405,15 +405,15 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
                 aria-pressed={checked}
                 className={`flex items-center gap-3 text-left px-3.5 py-2.5 rounded-lg border text-sm transition-colors cursor-pointer ${
                   checked
-                    ? 'bg-[#E0F2FE] border-[#0284C7] text-[#0C4A6E] font-medium'
-                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                    ? 'bg-[#EAF3FA] border-[#0B3B60] text-[#082F49] font-semibold'
+                    : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'
                 }`}
               >
                 <span
                   className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
                     checked
-                      ? 'bg-[#0284C7] border-[#0284C7] text-white'
-                      : 'border-slate-300 bg-white'
+                      ? 'bg-[#0B3B60] border-[#0B3B60] text-white'
+                      : 'border-slate-400 bg-white'
                   }`}
                 >
                   {checked && <Check className="w-3 h-3 stroke-[3]" />}
@@ -424,11 +424,11 @@ export const Step1Classroom: React.FC<Step1ClassroomProps> = ({
           })}
         </div>
 
-        <div className="mt-7 pt-5 border-t border-slate-100 flex justify-end">
+        <div className="mt-7 pt-5 border-t border-slate-200 flex justify-end">
           <button
             type="button"
             onClick={onNext}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0369A1] hover:bg-[#075985] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0B3B60] hover:bg-[#082F49] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-sm"
           >
             Continuar a Estudiantes
             <ArrowRight className="w-4 h-4" />

@@ -30,28 +30,41 @@ export const BlockTrafficLight: React.FC<BlockTrafficLightProps> = ({
 
   return (
     <div
-      className={`rounded-xl border ${
+      className={`rounded-xl border shadow-sm ${
         validated
-          ? 'bg-emerald-50/70 border-emerald-300'
-          : 'bg-white border-[#BAE6FD]'
+          ? 'bg-emerald-50 border-emerald-400'
+          : compact
+          ? 'bg-[#0B2C4A] border-[#1E4D7B] border-t-[3px] border-t-[#C89211]'
+          : 'plantilla-bg-subtle border-[#94B8D3] border-t-[3px] border-t-[#0B3B60]'
       } ${compact ? 'p-3.5' : 'p-4 md:p-5'}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-xs md:text-sm font-bold text-[#0C4A6E]">
+            <h3
+              className={`text-xs md:text-sm font-bold ${
+                compact && !validated ? 'text-white' : 'text-[#082F49]'
+              }`}
+            >
               Semáforo de bloques del Anexo N.° 3 ({completedBlocks}/4 completos)
             </h3>
             {validated && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-700 text-white text-[10.5px] font-semibold">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-800 text-white text-[11px] font-semibold">
                 <CheckCircle2 className="w-3 h-3" />
                 Validado por Tutoría
               </span>
             )}
           </div>
           {meta?.updatedByName && (
-            <p className="text-[11px] text-slate-600 mt-0.5">
-              Último cambio: <strong>{meta.updatedByName}</strong>
+            <p
+              className={`text-[11.5px] mt-0.5 ${
+                compact && !validated ? 'text-sky-100' : 'text-slate-700'
+              }`}
+            >
+              Último cambio:{' '}
+              <strong className={compact && !validated ? 'text-white' : 'text-slate-900'}>
+                {meta.updatedByName}
+              </strong>
               {meta.updatedByRole ? ` (${formatRoleBadge(meta.updatedByRole)})` : ''}
               {meta.revision ? ` · Rev. #${meta.revision}` : ''}
               {validated && meta.tutorValidadoPor
@@ -68,8 +81,8 @@ export const BlockTrafficLight: React.FC<BlockTrafficLightProps> = ({
             onClick={() => onToggleValidate(!validated)}
             className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
               validated
-                ? 'bg-white border border-amber-400 text-amber-900 hover:bg-amber-50'
-                : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                ? 'bg-white border border-amber-500 text-amber-950 hover:bg-amber-50'
+                : 'bg-emerald-800 hover:bg-emerald-900 text-white'
             }`}
           >
             <ShieldCheck className="w-3.5 h-3.5" />
@@ -83,10 +96,10 @@ export const BlockTrafficLight: React.FC<BlockTrafficLightProps> = ({
           const isLocked = Boolean(locks[item.key]);
           const dotColor =
             item.state === 'complete'
-              ? 'bg-emerald-500'
+              ? 'bg-emerald-600'
               : item.state === 'partial'
               ? 'bg-amber-500'
-              : 'bg-slate-300';
+              : 'bg-slate-400';
           const statusLabel =
             item.state === 'complete'
               ? 'Completo'
@@ -95,10 +108,10 @@ export const BlockTrafficLight: React.FC<BlockTrafficLightProps> = ({
               : 'Pendiente';
           const cardTone =
             item.state === 'complete'
-              ? 'bg-emerald-50/50 border-emerald-200'
+              ? 'bg-emerald-50 border-emerald-300'
               : item.state === 'partial'
-              ? 'bg-amber-50/45 border-amber-200'
-              : 'bg-slate-50 border-slate-200';
+              ? 'bg-amber-50 border-amber-300'
+              : 'bg-slate-50 border-slate-300';
 
           return (
             <div
@@ -112,7 +125,7 @@ export const BlockTrafficLight: React.FC<BlockTrafficLightProps> = ({
                       className={`w-2.5 h-2.5 rounded-full shrink-0 ${dotColor}`}
                       aria-hidden="true"
                     />
-                    <span className="text-[11.5px] font-bold text-slate-900 truncate">
+                    <span className="text-xs font-bold text-[#0F172A] truncate">
                       {item.key === 'II_III'
                         ? 'II–III. Familia'
                         : item.key === 'IV_VII_VIII'
@@ -122,7 +135,7 @@ export const BlockTrafficLight: React.FC<BlockTrafficLightProps> = ({
                         : 'I. Nómina base'}
                     </span>
                   </div>
-                  <div className="text-[10.5px] text-slate-600 mt-0.5 truncate">
+                  <div className="text-[11px] font-medium text-slate-700 mt-0.5 truncate">
                     {item.ownerLabel}
                   </div>
                 </div>
@@ -136,8 +149,8 @@ export const BlockTrafficLight: React.FC<BlockTrafficLightProps> = ({
                     aria-label={isLocked ? `Desbloquear ${item.label}` : `Bloquear ${item.label}`}
                     className={`p-1 rounded border cursor-pointer shrink-0 ${
                       isLocked
-                        ? 'bg-amber-100 border-amber-300 text-amber-800'
-                        : 'bg-white border-slate-200 text-slate-400 hover:text-slate-700'
+                        ? 'bg-amber-100 border-amber-400 text-amber-900'
+                        : 'bg-white border-slate-300 text-slate-600 hover:text-slate-900'
                     }`}
                   >
                     {isLocked ? (
@@ -149,9 +162,9 @@ export const BlockTrafficLight: React.FC<BlockTrafficLightProps> = ({
                 )}
               </div>
 
-              <div className="flex items-center justify-between text-[11px] tabular-nums">
-                <span className="font-semibold text-slate-700">{statusLabel}</span>
-                <span className="text-slate-600">
+              <div className="flex items-center justify-between text-[11.5px] tabular-nums">
+                <span className="font-bold text-slate-900">{statusLabel}</span>
+                <span className="font-semibold text-slate-700">
                   {item.filledCount}/{item.totalCount}
                 </span>
               </div>

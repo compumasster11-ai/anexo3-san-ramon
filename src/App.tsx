@@ -1020,7 +1020,7 @@ export default function App() {
       <ThreeBackground />
       <div id="app-shell" className="relative z-10 min-h-screen flex flex-col">
         {/* Top Bar Contract: Larger emblematic San Ramón header with historic photo background */}
-        <header className="relative z-30 text-white border-b-4 border-[#0284C7] shadow-md overflow-hidden bg-[#082F49]">
+        <header className="relative z-30 text-white border-b-4 border-[#C89211] shadow-md overflow-hidden bg-[#082F49]">
           <img
             src="/assets/aistudio/Colegio_San_Ramon_Restauracion_sin_marca_de_agua_7c629a4a.png"
             alt=""
@@ -1123,7 +1123,7 @@ export default function App() {
         {/* Main workspace */}
         <main className="flex-1 w-full max-w-[1200px] mx-auto px-4 md:px-6 py-7">
           {/* Institutional hero banner with crest and school name */}
-          <div className="bg-white/95 border border-[#BAE6FD] rounded-xl px-5 py-4 md:px-6 md:py-5 mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+          <div className="plantilla-bg-subtle border border-[#94B8D3] border-l-[6px] border-l-[#0B3B60] rounded-xl px-5 py-4 md:px-6 md:py-5 mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-md">
             <div className="flex items-center gap-4 min-w-0">
               <img
                 src="/assets/aistudio/INSIGNIA_db8811a1.png"
@@ -1132,13 +1132,13 @@ export default function App() {
                 className="h-14 md:h-16 w-auto object-contain shrink-0"
               />
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-[#0369A1] tracking-wide">
+                <div className="text-xs font-bold text-[#0B3B60] tracking-wide uppercase">
                   I.E. Emblemática &ldquo;San Ramón&rdquo; — Cajamarca
                 </div>
-                <h1 className="font-display text-xl md:text-[26px] font-bold tracking-tight text-[#0C4A6E] leading-tight">
+                <h1 className="font-display text-xl md:text-[26px] font-bold tracking-tight text-[#082F49] leading-tight">
                   Ficha de Trayectoria Educativa del Estudiante
                 </h1>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600 mt-1 tabular-nums">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-medium text-slate-700 mt-1 tabular-nums">
                   <span>Anexo N.° 3 · Norma Técnica 2027</span>
                   <span aria-hidden="true">·</span>
                   <span>{getSedeAndTurno(classroom.config.sede).displayLabel}</span>
@@ -1158,8 +1158,8 @@ export default function App() {
                   session
                     ? ROLE_META[session.role].badgeTone
                     : rolesConfigured
-                    ? 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
-                    : 'bg-white border-sky-200 text-[#0C4A6E] hover:bg-sky-50'
+                    ? 'bg-amber-50 border-amber-400 text-amber-950 hover:bg-amber-100'
+                    : 'bg-white border-[#94B8D3] text-[#0B3B60] hover:bg-sky-50'
                 }`}
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
@@ -1174,7 +1174,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setCatalogModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <BookOpen className="w-3.5 h-3.5" />
                 Catálogo
@@ -1184,7 +1184,7 @@ export default function App() {
                 type="button"
                 onClick={() => void saveToCloud()}
                 disabled={syncState === 'saving' || savingBlock !== null}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E0F2FE] border border-[#7DD3FC] hover:bg-[#BAE6FD] text-[#0C4A6E] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B3B60] border border-[#0B3B60] hover:bg-[#082F49] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Save className="w-3.5 h-3.5" />
                 Guardar
@@ -1322,8 +1322,8 @@ export default function App() {
         </main>
 
         {/* Quiet institutional footer */}
-        <footer className="border-t border-[#BAE6FD] bg-white/80 py-5 mt-8">
-          <div className="max-w-[1200px] mx-auto px-4 md:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-600">
+        <footer className="border-t-2 border-[#0B3B60]/20 bg-white/95 py-5 mt-8">
+          <div className="max-w-[1200px] mx-auto px-4 md:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs font-medium text-slate-700">
             <span className="inline-flex items-center gap-2">
               <img
                 src="/assets/aistudio/INSIGNIA_db8811a1.png"
@@ -1336,7 +1336,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="text-[#0369A1] hover:text-[#0C4A6E] font-medium underline underline-offset-2 cursor-pointer"
+              className="text-[#0B3B60] hover:text-[#082F49] font-semibold underline underline-offset-2 cursor-pointer"
             >
               Configurar Upstash Redis y cron-job.org
             </button>

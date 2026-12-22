@@ -132,14 +132,14 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
   return (
     <div className="space-y-6">
       {/* Paste box */}
-      <section className="bg-white border border-[#BAE6FD] rounded-xl p-6 md:p-8">
+      <section className="plantilla-bg border border-[#94B8D3] border-t-4 border-t-[#0B3B60] rounded-xl p-6 md:p-8 shadow-sm">
         <div className="mb-4">
-          <h2 className="text-xl font-bold text-[#0C4A6E] tracking-tight">
+          <h2 className="text-xl font-bold text-[#082F49] tracking-tight">
             Pega la relación de estudiantes
           </h2>
-          <p className="text-sm text-slate-600 mt-1">
+          <p className="text-sm text-slate-700 mt-1">
             Copia y pega directamente desde Excel o SIAGIE (un estudiante por línea). Puedes incluir edad separada por coma o tabulación, por ejemplo:{' '}
-            <span className="font-mono text-xs text-slate-800">
+            <span className="font-mono text-xs font-semibold text-[#0B3B60] bg-[#EAF3FA] px-1.5 py-0.5 rounded">
               QUISPE MAMANI, Luis Alberto, 14
             </span>
             .
@@ -151,7 +151,7 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
           onChange={(e) => setPasteText(e.target.value)}
           rows={6}
           placeholder={`Ejemplo:\nAGUILAR QUISPE, María Fernanda, 14\nBARRANTES LÓPEZ, Carlos Daniel, 14\nCASTAÑEDA SALAS, Lucía Valentina, 13`}
-          className="w-full p-3.5 text-sm bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-sans focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-600/20 focus:border-[#0284C7]"
+          className="w-full p-3.5 text-sm bg-slate-50 border border-slate-400 rounded-lg text-slate-900 placeholder:text-slate-500 font-sans focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0B3B60]/20 focus:border-[#0B3B60]"
         />
 
         <div className="flex flex-wrap items-center justify-between gap-3 mt-4">
@@ -159,7 +159,7 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
             <button
               type="button"
               onClick={handleAppendFromPaste}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0369A1] hover:bg-[#075985] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0B3B60] hover:bg-[#082F49] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shadow-sm"
             >
               <Plus className="w-4 h-4" />
               Agregar a la lista
@@ -188,14 +188,14 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
       </section>
 
       {/* Current student list */}
-      <section className="bg-white border border-[#BAE6FD] rounded-xl p-6 md:p-8">
+      <section className="plantilla-bg border border-[#94B8D3] border-t-4 border-t-[#0B3B60] rounded-xl p-6 md:p-8 shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
           <div>
-            <h2 className="text-lg font-bold text-[#0C4A6E] tracking-tight tabular-nums">
+            <h2 className="text-lg font-bold text-[#082F49] tracking-tight tabular-nums">
               Estudiantes cargados ({students.length}
               {expectedCount !== null ? ` / ${expectedCount} matriculados` : ''})
             </h2>
-            <p className="text-sm text-slate-600 mt-0.5">
+            <p className="text-sm text-slate-700 mt-0.5">
               Edita edad, número de hermanos o contacto si deseas que salga impreso en la ficha.
             </p>
           </div>
@@ -284,10 +284,10 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto border border-slate-200 rounded-lg">
+          <div className="overflow-x-auto border border-[#0B3B60]/30 rounded-lg bg-white/95">
             <table className="w-full text-sm border-collapse">
               <thead>
-                <tr className="bg-slate-50 text-slate-700 border-b border-slate-200">
+                <tr className="bg-[#0B3B60] text-white border-b border-[#0B3B60]">
                   <th className="py-2.5 px-3 text-left font-semibold w-12">N.°</th>
                   <th className="py-2.5 px-3 text-left font-semibold">Apellidos y Nombres</th>
                   <th className="py-2.5 px-3 text-left font-semibold w-24">Edad</th>
@@ -296,12 +296,12 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
                   <th className="py-2.5 px-3 text-right font-semibold w-14">Quitar</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-200">
                 {filtered.map((s) => {
                   const realIndex = students.findIndex((item) => item.id === s.id);
                   return (
-                    <tr key={s.id} className="hover:bg-slate-50/70">
-                      <td className="py-2 px-3 text-slate-500 font-mono text-xs tabular-nums">
+                    <tr key={s.id} className="even:bg-slate-50/70 hover:bg-[#EAF3FA]/60">
+                      <td className="py-2 px-3 text-slate-700 font-mono text-xs font-semibold tabular-nums">
                         {realIndex + 1}
                       </td>
                       <td className="py-1.5 px-3">
@@ -374,7 +374,7 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
             type="button"
             onClick={onNext}
             disabled={students.length === 0}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0369A1] hover:bg-[#075985] disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0B3B60] hover:bg-[#082F49] disabled:bg-slate-400 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shadow-sm"
           >
             Continuar a Llenado
             <ArrowRight className="w-4 h-4" />
