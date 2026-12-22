@@ -584,6 +584,7 @@ export default function App() {
           expiresAt: data.session.expiresAt,
         });
         setSyncError(null);
+        setSyncState((prev) => (prev === 'error' ? 'idle' : prev));
         return { ok: true };
       } catch {
         return { ok: false, error: 'Error de red al verificar tu clave.' };
@@ -672,6 +673,7 @@ export default function App() {
   useEffect(() => {
     if (!isDirty || conflictInfo) return;
     if (classroom.students.length === 0) return;
+    if (rolesConfigured && !session) return;
     if (autosaveTimerRef.current) {
       window.clearTimeout(autosaveTimerRef.current);
     }
@@ -688,7 +690,7 @@ export default function App() {
         window.clearTimeout(autosaveTimerRef.current);
       }
     };
-  }, [classroom, isDirty, conflictInfo, status?.redisConnected, saveToCloud]);
+  }, [classroom, isDirty, conflictInfo, rolesConfigured, session, status?.redisConnected, saveToCloud]);
 
   // Load classroom by ID from Upstash Redis
   const handleLoadAula = async (id: string) => {
@@ -994,13 +996,21 @@ export default function App() {
     if (syncState === 'error') {
       const msg = syncError ? `Error de sincronización: ${syncError}` : 'Error de sincronización';
       return (
-        <span
-          className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-red-200 bg-red-50 text-red-700 shrink-0"
+        <button
+          type="button"
+          onClick={() => {
+            if (rolesConfigured && !session) {
+              setRoleModalOpen(true);
+            } else {
+              setDrawerOpen(true);
+            }
+          }}
+          className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 shrink-0 cursor-pointer"
           title={msg}
           aria-label={msg}
         >
           <CloudOff className="w-4 h-4" />
-        </span>
+        </button>
       );
     }
     if (status?.redisConnected) {
