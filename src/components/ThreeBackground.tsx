@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const CREST_URL = '/assets/aistudio/INSIGNIA_db8811a1.png';
+const CREST_URL = '/assets/branding/insignia.png';
 
 interface FloatingItem {
   group: THREE.Group;

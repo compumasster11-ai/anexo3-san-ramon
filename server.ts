@@ -1645,19 +1645,36 @@ async function startServer(): Promise<void> {
               ? (patch.areasLogros as Record<string, unknown>)
               : {};
 
+          const VALID_NOTAS = new Set(['AD', 'A', 'B', 'C']);
+          const sanitizeAreaEntry = (raw: unknown): { nota: string; descripcion: string } | null => {
+            if (!raw || typeof raw !== 'object') return null;
+            const obj = raw as Record<string, unknown>;
+            const nota = getSafeString(obj.nota, 4).trim().toUpperCase();
+            if (nota && !VALID_NOTAS.has(nota)) return null;
+            const descripcion = getSafeString(obj.descripcion, 2000);
+            return { nota, descripcion };
+          };
+
           if (effectiveAreaScope === 'ALL') {
             for (const [k, v] of Object.entries(patchAreas)) {
-              existingAreas[k] = v;
+              const clean = sanitizeAreaEntry(v);
+              if (clean) existingAreas[k] = clean;
             }
           } else if (patchAreas[effectiveAreaScope] !== undefined) {
-            existingAreas[effectiveAreaScope] = patchAreas[effectiveAreaScope];
+            const clean = sanitizeAreaEntry(patchAreas[effectiveAreaScope]);
+            if (clean) existingAreas[effectiveAreaScope] = clean;
           }
           next.areasLogros = existingAreas;
 
           if (onlyAreas) {
-            const incomingDni = getSafeString(patch.dni, 24).trim();
+            const rawDniDigits = getSafeString(patch.dni, 24).replace(/\D/g, '');
+            const incomingDni = rawDniDigits.length === 8 ? rawDniDigits : '';
             if (!getSafeString(next.dni, 24).trim() && incomingDni) {
               next.dni = incomingDni;
+            }
+            const incomingCodigo = getSafeString(patch.codigoEstudiante, 24).trim();
+            if (!getSafeString(next.codigoEstudiante, 24).trim() && incomingCodigo) {
+              next.codigoEstudiante = incomingCodigo;
             }
           } else {
             if (
@@ -1736,6 +1753,331 @@ async function startServer(): Promise<void> {
       res.status(502).json({
         ok: false,
         error: err instanceof Error ? err.message : 'Error al fusionar el bloque en Upstash Redis.',
+      });
+    }
+  });
+
+  // Admin-only batch SIAGIE merge: saves backup snapshot first, updates ONLY Block IV areasLogros
+  // and backfills empty Block I dni / codigoEstudiante without touching II-III, V-VI, VII, or VIII.
+  app.post('/api/siagie/merge', async (req: Request, res: Response) => {
+    try {
+      if (!isRedisConfigured()) {
+        res.status(503).json({
+          ok: false,
+          error: 'Upstash Redis no está configurado en el servidor.',
+        });
+        return;
+      }
+
+      const roleStore = await readRolePins();
+      let actorName = 'Admin / PIP';
+      if (isRoleAuthConfigured(roleStore)) {
+        const session = verifySessionToken(req);
+        if (!session) {
+          res.status(401).json({
+            ok: false,
+            error: 'Sesión requerida. Inicia sesión como Admin / PIP.',
+          });
+          return;
+        }
+        if (session.role !== 'ROL_ADMIN') {
+          res.status(403).json({
+            ok: false,
+            error: 'Solo Admin / PIP puede ejecutar una fusión masiva SIAGIE.',
+          });
+          return;
+        }
+        actorName = getSafeString(session.displayName, 80) || 'Admin / PIP';
+      }
+
+      const body = (req.body && typeof req.body === 'object'
+        ? req.body
+        : {}) as Record<string, unknown>;
+      const dryRun = body.dryRun !== false;
+      const classrooms = body.classrooms;
+
+      if (!Array.isArray(classrooms) || classrooms.length === 0) {
+        res.status(400).json({
+          ok: false,
+          error: 'Se requiere una lista no vacía de aulas en "classrooms".',
+        });
+        return;
+      }
+      if (classrooms.length > 100) {
+        res.status(400).json({
+          ok: false,
+          error: 'El lote excede el límite máximo de 100 aulas por solicitud.',
+        });
+        return;
+      }
+
+      const VALID_NOTAS = new Set(['AD', 'A', 'B', 'C']);
+      const normKey = (v: unknown): string =>
+        getSafeString(v, 48).replace(/\s+/g, '').replace(/^0+/, '').toUpperCase();
+      const normName = (v: unknown): string =>
+        getSafeString(v, 180)
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^A-Z0-9\s]/gi, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .toUpperCase();
+
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const indexUpdates: ReturnType<typeof buildSummaryFromRecord>[] = [];
+      const results: Array<{
+        id: string;
+        status: 'updated' | 'dry_run' | 'missing' | 'invalid';
+        matchedStudents: number;
+        updatedStudents: number;
+        updatedAreas: number;
+        backfilledIds: number;
+        rejectedNotas: number;
+        backupKey?: string;
+        error?: string;
+      }> = [];
+
+      for (const rawClassroom of classrooms) {
+        if (!rawClassroom || typeof rawClassroom !== 'object') {
+          results.push({
+            id: '',
+            status: 'invalid',
+            matchedStudents: 0,
+            updatedStudents: 0,
+            updatedAreas: 0,
+            backfilledIds: 0,
+            rejectedNotas: 0,
+            error: 'Entrada de aula inválida.',
+          });
+          continue;
+        }
+        const entry = rawClassroom as Record<string, unknown>;
+        const id = getSafeString(entry.id, 120).trim();
+        if (!ID_PATTERN.test(id)) {
+          results.push({
+            id,
+            status: 'invalid',
+            matchedStudents: 0,
+            updatedStudents: 0,
+            updatedAreas: 0,
+            backfilledIds: 0,
+            rejectedNotas: 0,
+            error: 'ID de aula con formato inválido.',
+          });
+          continue;
+        }
+        const incomingStudents = entry.students;
+        if (!Array.isArray(incomingStudents) || incomingStudents.length > 200) {
+          results.push({
+            id,
+            status: 'invalid',
+            matchedStudents: 0,
+            updatedStudents: 0,
+            updatedAreas: 0,
+            backfilledIds: 0,
+            rejectedNotas: 0,
+            error: 'Lista de estudiantes inválida (máx. 200 por aula).',
+          });
+          continue;
+        }
+
+        const key = `${AULA_PREFIX}${id}`;
+        const rawStored = await redisCommand(['GET', key]);
+        if (typeof rawStored !== 'string') {
+          results.push({
+            id,
+            status: 'missing',
+            matchedStudents: 0,
+            updatedStudents: 0,
+            updatedAreas: 0,
+            backfilledIds: 0,
+            rejectedNotas: 0,
+          });
+          continue;
+        }
+
+        const record = JSON.parse(rawStored) as StoredAulaRecord;
+        const storedStudents = Array.isArray(record.students)
+          ? (record.students as Array<Record<string, unknown>>)
+          : [];
+
+        const byId = new Map<string, number>();
+        const byDni = new Map<string, number>();
+        const byCodigo = new Map<string, number>();
+        const byName = new Map<string, number>();
+
+        storedStudents.forEach((s, idx) => {
+          const sid = getSafeString(s.id, 80).trim();
+          if (sid) byId.set(sid, idx);
+          const sdni = normKey(s.dni);
+          if (sdni) byDni.set(sdni, idx);
+          const scod = normKey(s.codigoEstudiante);
+          if (scod) byCodigo.set(scod, idx);
+          const sname = normName(s.name || s.nombreCompleto || s.nombres);
+          if (sname) byName.set(sname, idx);
+        });
+
+        let matchedStudents = 0;
+        let updatedStudents = 0;
+        let updatedAreas = 0;
+        let backfilledIds = 0;
+        let rejectedNotas = 0;
+
+        const nextStudents: Array<Record<string, unknown>> = storedStudents.map((s) => ({
+          ...s,
+          areasLogros:
+            s.areasLogros && typeof s.areasLogros === 'object'
+              ? { ...(s.areasLogros as Record<string, unknown>) }
+              : {},
+        }));
+
+        for (const rawStu of incomingStudents) {
+          if (!rawStu || typeof rawStu !== 'object') continue;
+          const patch = rawStu as Record<string, unknown>;
+          const pId = getSafeString(patch.id, 80).trim();
+          const pDniDigits = getSafeString(patch.dni, 24).replace(/\D/g, '');
+          const pDniNorm = normKey(pDniDigits);
+          const pCodRaw = getSafeString(patch.codigoEstudiante, 24).trim();
+          const pCodNorm = normKey(pCodRaw);
+          const pNameNorm = normName(patch.name || patch.nombreCompleto || patch.nombres);
+
+          let idx = pId && byId.has(pId) ? byId.get(pId)! : -1;
+          if (idx < 0 && pDniNorm && byDni.has(pDniNorm)) idx = byDni.get(pDniNorm)!;
+          if (idx < 0 && pCodNorm && byCodigo.has(pCodNorm)) idx = byCodigo.get(pCodNorm)!;
+          if (idx < 0 && pNameNorm && byName.has(pNameNorm)) idx = byName.get(pNameNorm)!;
+          if (idx < 0) continue;
+
+          matchedStudents++;
+          const target = nextStudents[idx];
+          let studentChanged = false;
+
+          // Backfill Block I DNI and codigoEstudiante ONLY when currently empty
+          if (
+            !getSafeString(target.dni, 24).trim() &&
+            pDniDigits.length === 8
+          ) {
+            target.dni = pDniDigits;
+            backfilledIds++;
+            studentChanged = true;
+          }
+          if (!getSafeString(target.codigoEstudiante, 24).trim() && pCodRaw) {
+            target.codigoEstudiante = pCodRaw;
+            backfilledIds++;
+            studentChanged = true;
+          }
+
+          // Merge ONLY Block IV areasLogros (never touching II-III, V-VI, VII, or VIII)
+          const patchAreas =
+            patch.areasLogros && typeof patch.areasLogros === 'object'
+              ? (patch.areasLogros as Record<string, unknown>)
+              : {};
+          const targetAreas = target.areasLogros as Record<
+            string,
+            { nota?: string; descripcion?: string }
+          >;
+
+          for (const [areaName, rawAreaVal] of Object.entries(patchAreas)) {
+            const safeArea = getSafeString(areaName, 120).trim();
+            if (!safeArea || !rawAreaVal || typeof rawAreaVal !== 'object') continue;
+            const areaObj = rawAreaVal as Record<string, unknown>;
+            const nota = getSafeString(areaObj.nota, 4).trim().toUpperCase();
+            if (nota && !VALID_NOTAS.has(nota)) {
+              rejectedNotas++;
+              continue;
+            }
+            const existing =
+              targetAreas[safeArea] && typeof targetAreas[safeArea] === 'object'
+                ? targetAreas[safeArea]
+                : { nota: '', descripcion: '' };
+            const incomingDesc = getSafeString(areaObj.descripcion, 2000).trim();
+            const nextNota = nota || getSafeString(existing.nota, 4).trim().toUpperCase();
+            const nextDesc =
+              getSafeString(existing.descripcion, 2000).trim() || incomingDesc;
+
+            if (nextNota !== (existing.nota || '') || nextDesc !== (existing.descripcion || '')) {
+              targetAreas[safeArea] = { nota: nextNota, descripcion: nextDesc };
+              updatedAreas++;
+              studentChanged = true;
+            }
+          }
+
+          if (studentChanged) {
+            updatedStudents++;
+          }
+        }
+
+        if (dryRun) {
+          results.push({
+            id,
+            status: 'dry_run',
+            matchedStudents,
+            updatedStudents,
+            updatedAreas,
+            backfilledIds,
+            rejectedNotas,
+          });
+          continue;
+        }
+
+        // Save backup snapshot before writing updated classroom (30-day TTL)
+        const backupKey = `sanramon:backup:${timestamp}:${id}`;
+        await redisCommand(['SET', backupKey, rawStored, 'EX', String(60 * 60 * 24 * 30)]);
+
+        const nowIso = new Date().toISOString();
+        const nextRevision = Math.max(Number(record.revision) || 0, Number(record.meta?.revision) || 0) + 1;
+        const editorLabel = `${actorName} (SIAGIE 2026)`;
+
+        const nextMeta: ClassroomMetaStored = {
+          ...(record.meta || {}),
+          revision: nextRevision,
+          updatedAt: nowIso,
+          updatedByRole: 'ROL_ADMIN',
+          updatedByName: editorLabel,
+        };
+
+        const updatedRecord: StoredAulaRecord = {
+          ...record,
+          students: nextStudents,
+          updatedAt: nowIso,
+          revision: nextRevision,
+          lastEditedBy: editorLabel,
+          meta: nextMeta,
+        };
+
+        await redisCommand(['SET', key, JSON.stringify(updatedRecord)]);
+        indexUpdates.push(buildSummaryFromRecord(updatedRecord));
+
+        results.push({
+          id,
+          status: 'updated',
+          matchedStudents,
+          updatedStudents,
+          updatedAreas,
+          backfilledIds,
+          rejectedNotas,
+          backupKey,
+        });
+      }
+
+      if (!dryRun && indexUpdates.length > 0) {
+        const currentIndex = await readIndex();
+        const byId = new Map(currentIndex.map((item) => [item.id, item]));
+        for (const summary of indexUpdates) {
+          byId.set(summary.id, summary);
+        }
+        await writeIndex(Array.from(byId.values()));
+      }
+
+      res.json({
+        ok: true,
+        dryRun,
+        results,
+      });
+    } catch (err) {
+      console.error('POST /api/siagie/merge error:', err);
+      res.status(500).json({
+        ok: false,
+        error: 'Error al fusionar datos SIAGIE en Redis.',
       });
     }
   });

@@ -118,7 +118,7 @@ export const FichaPreview: React.FC<FichaPreviewProps> = ({
         {/* Title matching official PDF + San Ramón crest */}
         <div className="flex items-center justify-center gap-3 mb-3 pb-2 border-b-2 border-[#C89211]">
           <img
-            src="/assets/aistudio/INSIGNIA_db8811a1.png"
+            src="/assets/branding/insignia.png"
             alt="Insignia I.E.E. San Ramón"
             referrerPolicy="no-referrer"
             className="h-12 w-auto object-contain shrink-0"
@@ -536,7 +536,7 @@ export const FichaPreview: React.FC<FichaPreviewProps> = ({
         {/* Title matching official PDF + San Ramón crest */}
         <div className="flex items-center justify-center gap-3 mb-3 pb-2 border-b-2 border-[#C89211]">
           <img
-            src="/assets/aistudio/INSIGNIA_db8811a1.png"
+            src="/assets/branding/insignia.png"
             alt="Insignia I.E.E. San Ramón"
             referrerPolicy="no-referrer"
             className="h-12 w-auto object-contain shrink-0"

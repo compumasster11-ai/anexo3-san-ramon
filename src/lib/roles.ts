@@ -185,6 +185,14 @@ function isStudentBlockIV_VII_VIIIFilled(s: StudentRecord, areas: string[]): boo
   );
 }
 
+function isStudentBlockIVPartial(s: StudentRecord, areas: string[]): boolean {
+  const scope = areas.length > 0 ? areas : Object.keys(s.areasLogros || {});
+  return scope.some((a) => {
+    const entry = s.areasLogros?.[a];
+    return Boolean(entry?.nota?.trim()) || (entry?.descripcion || '').trim().length > 0;
+  });
+}
+
 function isStudentBlockV_VIFilled(s: StudentRecord): boolean {
   return Boolean(
     s.asisteObs?.trim() &&
@@ -200,10 +208,14 @@ export function computeBlockTrafficLight(classroom: ClassroomData): BlockStatusI
   const locks = classroom.meta?.bloqueosPorRol || {};
   const areas = classroom.config.areasSeleccionadas || [];
 
-  const toItem = (key: BlockKey, filledCount: number): BlockStatusItem => {
+  const toItem = (
+    key: BlockKey,
+    filledCount: number,
+    hasPartialDraft = false
+  ): BlockStatusItem => {
     let state: 'complete' | 'partial' | 'pending' = 'pending';
     if (total > 0 && filledCount >= total) state = 'complete';
-    else if (filledCount > 0) state = 'partial';
+    else if (filledCount > 0 || hasPartialDraft) state = 'partial';
     return {
       key,
       label: getBlockDisplayName(key),
@@ -220,12 +232,15 @@ export function computeBlockTrafficLight(classroom: ClassroomData): BlockStatusI
   const countIV = classroom.students.filter((s) =>
     isStudentBlockIV_VII_VIIIFilled(s, areas)
   ).length;
+  const partialIV = classroom.students.filter((s) =>
+    isStudentBlockIVPartial(s, areas)
+  ).length;
   const countV_VI = classroom.students.filter(isStudentBlockV_VIFilled).length;
 
   return [
     toItem('I', countI),
     toItem('II_III', countII_III),
-    toItem('IV_VII_VIII', countIV),
+    toItem('IV_VII_VIII', countIV, partialIV > 0),
     toItem('V_VI', countV_VI),
   ];
 }

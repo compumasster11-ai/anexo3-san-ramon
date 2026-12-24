@@ -335,8 +335,16 @@ export const AREA_DESCRIPTIONS: Record<string, Record<NivelLogro, string>> = {
   },
 };
 
+const AREA_DESCRIPTION_ALIASES: Record<string, string> = {
+  'Inglés como lengua extranjera': 'Inglés',
+  'Arte y Cultura': 'Arte',
+  'Educación para el Trabajo': 'Otras',
+  'Educación Religiosa': 'Otras',
+};
+
 export function getAreaDefaultDescription(area: string, nota: NivelLogro): string {
-  const byArea = AREA_DESCRIPTIONS[area];
+  const canonicalKey = AREA_DESCRIPTION_ALIASES[area] ?? area;
+  const byArea = AREA_DESCRIPTIONS[area] ?? AREA_DESCRIPTIONS[canonicalKey];
   if (byArea && byArea[nota]) return byArea[nota];
   if (nota === 'AD') return 'Demuestra dominio sobresaliente de las competencias del área, aplicando sus aprendizajes con autonomía y creatividad.';
   if (nota === 'A') return 'Alcanza los aprendizajes esperados del grado, aplicando conocimientos y habilidades de forma pertinente.';

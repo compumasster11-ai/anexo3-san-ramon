@@ -6,3 +6,19 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Archivos privados / adjuntos con datos de estudiantes
+public/assets/aistudio/
+*.pdf
+*.xlsx
+*.xls
+*.xlsm
+tmp/
+temp/
+imports/
+exports/
+data/private/
+siagie-private/
+.siagie-out/
+!templates/*.pdf
+!public/templates/*.pdf

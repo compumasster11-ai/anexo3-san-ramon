@@ -35,7 +35,7 @@ const MARGIN_BOTTOM = 520;
 const CONTENT_WIDTH = PAGE_WIDTH - MARGIN_X * 2; // 10466 twips
 
 const FONT = 'Arial';
-const CREST_URL = '/assets/aistudio/INSIGNIA_db8811a1.png';
+const CREST_URL = '/assets/branding/insignia.png';
 
 const NAVY = '0B3B60';
 const NAVY_DARK = '082F49';

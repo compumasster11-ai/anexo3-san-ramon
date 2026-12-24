@@ -1044,7 +1044,7 @@ export default function App() {
         {/* Top Bar Contract: Larger emblematic San Ramón header with historic photo background */}
         <header className="relative z-30 text-white border-b-4 border-[#C89211] shadow-md overflow-hidden bg-[#082F49]">
           <img
-            src="/assets/aistudio/Colegio_San_Ramon_Restauracion_sin_marca_de_agua_7c629a4a.png"
+            src="/assets/branding/colegio-san-ramon.png"
             alt=""
             aria-hidden="true"
             referrerPolicy="no-referrer"
@@ -1067,7 +1067,7 @@ export default function App() {
               className="inline-flex items-center gap-3 md:gap-4 text-left shrink-0 cursor-pointer group"
             >
               <img
-                src="/assets/aistudio/INSIGNIA_db8811a1.png"
+                src="/assets/branding/insignia.png"
                 alt="Insignia I.E.E. San Ramón Cajamarca"
                 referrerPolicy="no-referrer"
                 className="h-16 md:h-20 w-auto object-contain shrink-0 drop-shadow-[0_3px_10px_rgba(0,0,0,0.45)] transition-transform group-hover:scale-[1.03]"
@@ -1148,7 +1148,7 @@ export default function App() {
           <div className="plantilla-bg-subtle border border-[#94B8D3] border-l-[6px] border-l-[#0B3B60] rounded-xl px-5 py-4 md:px-6 md:py-5 mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-md">
             <div className="flex items-center gap-4 min-w-0">
               <img
-                src="/assets/aistudio/INSIGNIA_db8811a1.png"
+                src="/assets/branding/insignia.png"
                 alt="Escudo oficial I.E.E. San Ramón"
                 referrerPolicy="no-referrer"
                 className="h-14 md:h-16 w-auto object-contain shrink-0"
@@ -1348,7 +1348,7 @@ export default function App() {
           <div className="max-w-[1200px] mx-auto px-4 md:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs font-medium text-slate-700">
             <span className="inline-flex items-center gap-2">
               <img
-                src="/assets/aistudio/INSIGNIA_db8811a1.png"
+                src="/assets/branding/insignia.png"
                 alt=""
                 referrerPolicy="no-referrer"
                 className="h-5 w-auto object-contain"
@@ -1427,6 +1427,8 @@ export default function App() {
         onClose={() => setSiagieModalOpen(false)}
         students={classroom.students}
         availableAreas={classroom.config.areasSeleccionadas}
+        activeGrado={classroom.config.grado}
+        activeSeccion={classroom.config.seccion}
         restrictedArea={
           session?.role === 'ROL_AREA' && session.areaKey ? session.areaKey : 'ALL'
         }
