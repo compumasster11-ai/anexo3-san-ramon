@@ -118,6 +118,9 @@ export interface AuthSession {
   areaKey?: string;
   displayName: string;
   expiresAt: number;
+  teacherKey?: string;
+  allowedAreas?: string[];
+  allowedSections?: string[];
 }
 
 export interface BlockStatusItem {

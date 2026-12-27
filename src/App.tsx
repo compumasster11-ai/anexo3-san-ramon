@@ -32,6 +32,11 @@ import {
   slugifyClassroomId,
 } from './lib/templates';
 import { ROLE_META } from './lib/roles';
+import {
+  DEFAULT_BEHAVIOR_POLICY,
+  validateStudentsConductaLock,
+  type BehaviorPolicyConfig,
+} from './lib/comportamiento';
 import { parseBackupJson } from './lib/exportSpreadsheet';
 import { Step1Classroom } from './components/Step1Classroom';
 import { Step2Students } from './components/Step2Students';
@@ -117,6 +122,9 @@ export default function App() {
   const [catalogModalOpen, setCatalogModalOpen] = useState(false);
   const [siagieModalOpen, setSiagieModalOpen] = useState(false);
   const [catalog, setCatalog] = useState<PresetCatalog | null>(null);
+  const [behaviorPolicy, setBehaviorPolicy] = useState<BehaviorPolicyConfig>(
+    DEFAULT_BEHAVIOR_POLICY
+  );
   const [savingBlock, setSavingBlock] = useState<BlockKey | null>(null);
   const [blockToast, setBlockToast] = useState<string | null>(null);
 
@@ -178,10 +186,22 @@ export default function App() {
     }
   }, []);
 
+  const refreshBehaviorPolicy = useCallback(async () => {
+    try {
+      const res = await fetch('/api/comportamiento/config', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = (await res.json()) as { ok: boolean; policy?: BehaviorPolicyConfig };
+      if (data.ok && data.policy) setBehaviorPolicy(data.policy);
+    } catch {
+      // Keep default parameterized policy (escala_confirmada: null, lock < 14 active)
+    }
+  }, []);
+
   useEffect(() => {
     void refreshStatus();
     void refreshCatalog();
-  }, [refreshStatus, refreshCatalog]);
+    void refreshBehaviorPolicy();
+  }, [refreshStatus, refreshCatalog, refreshBehaviorPolicy]);
 
   useEffect(() => {
     if (status?.redisConnected) {
@@ -221,6 +241,21 @@ export default function App() {
     ): Promise<boolean> => {
       const payload = classroomRef.current;
       const studentsToSend = opts?.studentsOverride ?? payload.students;
+      if (block === 'V_VI') {
+        const conductaCheck = validateStudentsConductaLock(
+          studentsToSend as unknown as Array<Record<string, unknown>>,
+          behaviorPolicy.escalaConfirmada,
+          behaviorPolicy.sustentoObligatorioSiMenorQue
+        );
+        if (!conductaCheck.ok) {
+          setSyncState('error');
+          setSyncError(conductaCheck.errorMessage);
+          if (!opts?.silent && conductaCheck.errorMessage) {
+            showBlockToast(conductaCheck.errorMessage);
+          }
+          return false;
+        }
+      }
       if (!status?.redisConnected) {
         if (opts?.studentsOverride) {
           setClassroom((prev) => ({
@@ -302,7 +337,14 @@ export default function App() {
         setSavingBlock(null);
       }
     },
-    [status?.redisConnected, authHeaders, refreshAulas, showBlockToast]
+    [
+      status?.redisConnected,
+      authHeaders,
+      refreshAulas,
+      showBlockToast,
+      behaviorPolicy.escalaConfirmada,
+      behaviorPolicy.sustentoObligatorioSiMenorQue,
+    ]
   );
 
   const handleToggleValidate = useCallback(
@@ -431,6 +473,20 @@ export default function App() {
         return handleSaveBlock(blockForRole, sessionRef.current?.areaKey);
       }
 
+      const conductaCheck = validateStudentsConductaLock(
+        payload.students as unknown as Array<Record<string, unknown>>,
+        behaviorPolicy.escalaConfirmada,
+        behaviorPolicy.sustentoObligatorioSiMenorQue
+      );
+      if (!conductaCheck.ok) {
+        setSyncState('error');
+        setSyncError(conductaCheck.errorMessage);
+        if (conductaCheck.errorMessage) {
+          showBlockToast(conductaCheck.errorMessage);
+        }
+        return false;
+      }
+
       setSyncState('saving');
       setSyncError(null);
       try {
@@ -499,7 +555,15 @@ export default function App() {
         return false;
       }
     },
-    [status?.redisConnected, authHeaders, handleSaveBlock, refreshAulas]
+    [
+      status?.redisConnected,
+      authHeaders,
+      handleSaveBlock,
+      refreshAulas,
+      showBlockToast,
+      behaviorPolicy.escalaConfirmada,
+      behaviorPolicy.sustentoObligatorioSiMenorQue,
+    ]
   );
 
   // SIAGIE Excel/CSV import -> strictly updates Punto IV (areasLogros + optional empty DNI)
@@ -1309,6 +1373,7 @@ export default function App() {
               session={session}
               rolesConfigured={rolesConfigured}
               catalog={catalog}
+              behaviorPolicy={behaviorPolicy}
               savingBlock={savingBlock}
               onSelectStudentIndex={setSelectedStudentIndex}
               onApplyBulk={applyBulk}

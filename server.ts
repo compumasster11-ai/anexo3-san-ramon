@@ -4,6 +4,19 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { GoogleGenAI } from '@google/genai';
+import {
+  isSensitiveHeader,
+  parseDelimitedText,
+  parseWorkbookBuffer,
+  validateDocentesRows,
+  type RedisComparisonInput,
+} from './scripts/lib/docentes-validator.ts';
+import {
+  buildBehaviorPolicy,
+  parseBehaviorScaleFlag,
+  validateStudentsConductaLock,
+  type BehaviorScaleId,
+} from './src/lib/comportamiento.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -12,6 +25,11 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 const REDIS_URL = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
 const REDIS_TOKEN = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
 const CRON_SECRET = (process.env.CRON_SECRET || '').trim();
+const PARSED_BEHAVIOR_SCALE = parseBehaviorScaleFlag(process.env.COMPORTAMIENTO_ESCALA_CONFIRMADA);
+const CONFIGURED_BEHAVIOR_SCALE: BehaviorScaleId | null = PARSED_BEHAVIOR_SCALE.valid
+  ? PARSED_BEHAVIOR_SCALE.value
+  : null;
+const BEHAVIOR_POLICY = buildBehaviorPolicy(CONFIGURED_BEHAVIOR_SCALE);
 
 const INDEX_KEY = 'sanramon:aulas:index';
 const KEEPALIVE_KEY = 'sanramon:keepalive:last';
@@ -1110,6 +1128,15 @@ async function startServer(): Promise<void> {
   });
 
   // Save/update a classroom in Upstash Redis (with optimistic concurrency + optional edit PIN)
+  // Read-only non-sensitive behavior policy (escala_confirmada parameterized via env)
+  app.get('/api/comportamiento/config', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      policy: BEHAVIOR_POLICY,
+    });
+  });
+
   app.put('/api/aulas/:id', async (req: Request, res: Response) => {
     const id = String(req.params.id || '');
     if (!ID_PATTERN.test(id)) {
@@ -1235,6 +1262,22 @@ async function startServer(): Promise<void> {
         const hashed = hashAulaPin(newEditPin);
         editPinHash = hashed.hash;
         editPinSalt = hashed.salt;
+      }
+
+      const conductaCheck = validateStudentsConductaLock(
+        body.students as Array<Record<string, unknown>>,
+        CONFIGURED_BEHAVIOR_SCALE,
+      );
+      if (!conductaCheck.ok) {
+        res.status(400).json({
+          ok: false,
+          code: 'BEHAVIOR_DESCRIPTION_REQUIRED',
+          error: conductaCheck.errorMessage,
+          threshold: conductaCheck.threshold,
+          escalaConfirmada: conductaCheck.escalaConfirmada,
+          violations: conductaCheck.violations,
+        });
+        return;
       }
 
       const updatedAt = new Date().toISOString();
@@ -1630,6 +1673,22 @@ async function startServer(): Promise<void> {
           next.personalizado = true;
           return next;
         });
+
+        const conductaCheck = validateStudentsConductaLock(
+          mergedStudents,
+          CONFIGURED_BEHAVIOR_SCALE,
+        );
+        if (!conductaCheck.ok) {
+          res.status(400).json({
+            ok: false,
+            code: 'BEHAVIOR_DESCRIPTION_REQUIRED',
+            error: conductaCheck.errorMessage,
+            threshold: conductaCheck.threshold,
+            escalaConfirmada: conductaCheck.escalaConfirmada,
+            violations: conductaCheck.violations,
+          });
+          return;
+        }
       } else if (block === 'IV_VII_VIII') {
         const onlyAreas = body.onlyAreas === true;
         mergedStudents = existing.students.map((st) => {
@@ -2078,6 +2137,209 @@ async function startServer(): Promise<void> {
       res.status(500).json({
         ok: false,
         error: 'Error al fusionar datos SIAGIE en Redis.',
+      });
+    }
+  });
+
+  // Dry-run validation for Padron_Docentes_IEE_San_Ramon_2026.xlsx (memory-only, never reads public/)
+  app.post('/api/docentes/validate', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      let roleStore: RolePinsStore | null = null;
+      if (isRedisConfigured()) {
+        try {
+          roleStore = await readRolePins();
+        } catch {
+          roleStore = null;
+        }
+      }
+
+      if (roleStore && isRoleAuthConfigured(roleStore)) {
+        const session = verifySessionToken(req);
+        if (!session) {
+          res.status(401).json({
+            ok: false,
+            error: 'Sesión de administrador requerida para validar el padrón docente.',
+          });
+          return;
+        }
+        if (session.role !== 'ROL_ADMIN') {
+          res.status(403).json({
+            ok: false,
+            error: 'Solo Admin / PIP puede ejecutar la validación del padrón docente.',
+          });
+          return;
+        }
+      }
+
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+
+      if (body.dryRun === false) {
+        res.status(400).json({
+          ok: false,
+          error:
+            'Este endpoint solo ejecuta validación previa (dry-run). Para aplicar metadatos con respaldo de 30 días usa scripts/validate-docentes-2026.ts --apply, y para claves usa Admin /api/auth/setup.',
+        });
+        return;
+      }
+
+      if (
+        body.filePath !== undefined ||
+        body.path !== undefined ||
+        body.padronPath !== undefined
+      ) {
+        res.status(400).json({
+          ok: false,
+          error:
+            'No se aceptan rutas de archivo en el servidor. Envía el padrón en memoria usando "fileBase64" o "rows".',
+        });
+        return;
+      }
+
+      const requestedSheet =
+        typeof body.sheetName === 'string' && body.sheetName.trim().length > 0
+          ? body.sheetName.trim().slice(0, 120)
+          : undefined;
+
+      let rowsToValidate: Array<{ rowNumber: number; data: Record<string, unknown> }> = [];
+      let redactedColumns: string[] = [];
+      let availableSheets: string[] | undefined;
+      let resolvedSheetName: string | undefined = requestedSheet;
+      let sourceName = 'payload-en-memoria';
+
+      if (Array.isArray(body.rows)) {
+        const MAX_ROWS = 2000;
+        if (body.rows.length > MAX_ROWS) {
+          res.status(400).json({
+            ok: false,
+            error: `El padrón supera el máximo permitido en memoria (${MAX_ROWS} filas).`,
+          });
+          return;
+        }
+
+        const redactedSet = new Set<string>();
+        rowsToValidate = body.rows.map((rawRow, index) => {
+          if (!rawRow || typeof rawRow !== 'object' || Array.isArray(rawRow)) {
+            return { rowNumber: index + 2, data: {} };
+          }
+          const cleanRow: Record<string, unknown> = {};
+          for (const [key, value] of Object.entries(rawRow as Record<string, unknown>)) {
+            if (isSensitiveHeader(key)) {
+              redactedSet.add(key);
+              continue;
+            }
+            cleanRow[key] = value;
+          }
+          return { rowNumber: index + 2, data: cleanRow };
+        });
+        redactedColumns = Array.from(redactedSet);
+        if (typeof body.fileName === 'string' && body.fileName.trim()) {
+          sourceName = path.basename(body.fileName.trim()).slice(0, 120);
+        }
+      } else if (typeof body.fileBase64 === 'string' && body.fileBase64.trim().length > 0) {
+        const MAX_BASE64_CHARS = 4_000_000;
+        const rawBase64 = body.fileBase64.replace(/^data:[^;]+;base64,/i, '').trim();
+        if (rawBase64.length > MAX_BASE64_CHARS) {
+          res.status(413).json({
+            ok: false,
+            error: 'El archivo en memoria supera el límite permitido (~3 MB).',
+          });
+          return;
+        }
+
+        const fileName =
+          typeof body.fileName === 'string' && body.fileName.trim()
+            ? path.basename(body.fileName.trim()).slice(0, 120)
+            : 'padron_docentes.xlsx';
+        const ext = path.extname(fileName).toLowerCase();
+        if (!['.xlsx', '.csv', '.tsv'].includes(ext)) {
+          res.status(400).json({
+            ok: false,
+            error: 'Formato no soportado. Usa .xlsx, .csv o .tsv en memoria.',
+          });
+          return;
+        }
+
+        sourceName = fileName;
+        const buffer = Buffer.from(rawBase64, 'base64');
+        if (buffer.length === 0) {
+          res.status(400).json({
+            ok: false,
+            error: 'El contenido base64 del archivo está vacío o es inválido.',
+          });
+          return;
+        }
+
+        const parsed =
+          ext === '.xlsx'
+            ? await parseWorkbookBuffer(buffer, requestedSheet)
+            : parseDelimitedText(buffer.toString('utf8'), requestedSheet || 'CSV');
+
+        rowsToValidate = parsed.rows;
+        redactedColumns = parsed.redactedColumns;
+        availableSheets = parsed.availableSheets;
+        resolvedSheetName = parsed.sheetName;
+      } else {
+        res.status(400).json({
+          ok: false,
+          error: 'Debes enviar el padrón docente en memoria mediante "fileBase64" o "rows".',
+        });
+        return;
+      }
+
+      let redisState: RedisComparisonInput | undefined;
+      if (isRedisConfigured()) {
+        try {
+          const index = await readIndex();
+          redisState = {
+            configuredRoleKeys: Object.keys(roleStore?.roles || {}),
+            configuredAreaKeys: Object.keys(roleStore?.areas || {}),
+            existingAulas: index.map((a) => ({
+              id: a.id,
+              grado: a.grado,
+              seccion: a.seccion,
+            })),
+          };
+        } catch {
+          redisState = undefined;
+        }
+      }
+
+      let requestedScale: BehaviorScaleId | null = CONFIGURED_BEHAVIOR_SCALE;
+      if (body.escalaConfirmada !== undefined) {
+        const parsedScale = parseBehaviorScaleFlag(body.escalaConfirmada);
+        if (!parsedScale.valid) {
+          res.status(400).json({
+            ok: false,
+            error: 'Parámetro escalaConfirmada inválido. Usa ESCALA_A, ESCALA_B o null.',
+          });
+          return;
+        }
+        requestedScale = parsedScale.value;
+      }
+
+      const report = validateDocentesRows(rowsToValidate, {
+        sourceName,
+        sheetName: resolvedSheetName,
+        availableSheets,
+        redactedColumns,
+        redisState,
+        escalaConfirmada: requestedScale,
+      });
+
+      res.status(200).json({
+        ok: true,
+        dryRun: true,
+        report,
+      });
+    } catch (err) {
+      const safeMessage =
+        err instanceof Error && err.message.length < 240
+          ? err.message
+          : 'Error al validar el padrón docente en memoria.';
+      res.status(400).json({
+        ok: false,
+        error: safeMessage,
       });
     }
   });

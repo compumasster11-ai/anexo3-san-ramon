@@ -20,5 +20,6 @@ exports/
 data/private/
 siagie-private/
 .siagie-out/
+.docentes-out/
 !templates/*.pdf
 !public/templates/*.pdf

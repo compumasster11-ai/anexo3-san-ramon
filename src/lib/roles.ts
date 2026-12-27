@@ -100,10 +100,35 @@ export function canEditArea(
   if (!rolesConfigured || !session) return true;
   if (session.role === 'ROL_ADMIN') return true;
   if (session.role === 'ROL_AREA') {
+    if (Array.isArray(session.allowedAreas) && session.allowedAreas.length > 0) {
+      return session.allowedAreas.includes(area);
+    }
     if (!session.areaKey || session.areaKey === 'ALL') return true;
     return session.areaKey === area;
   }
   return false;
+}
+
+export function canEditSection(
+  session: AuthSession | null,
+  rolesConfigured: boolean,
+  grado: string,
+  seccion: string
+): boolean {
+  if (!rolesConfigured || !session) return true;
+  if (session.role === 'ROL_ADMIN') return true;
+  if (!Array.isArray(session.allowedSections) || session.allowedSections.length === 0) {
+    return true;
+  }
+  const gMatch = String(grado || '').match(/\d+/);
+  const sClean = String(seccion || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!gMatch || !sClean) return false;
+  const key = `${gMatch[0]}° ${sClean}`;
+  return session.allowedSections.some((item) => {
+    const ig = String(item || '').match(/\d+/);
+    const is = String(item || '').replace(/^\s*\d+\s*[°º]?\s*/, '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    return ig && is && `${ig[0]}° ${is}` === key;
+  });
 }
 
 export function canManageClassroom(

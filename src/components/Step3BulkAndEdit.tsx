@@ -55,6 +55,11 @@ import {
 } from '../lib/phraseBank';
 import { resolveCatalog } from '../lib/presetCatalog';
 import {
+  DEFAULT_BEHAVIOR_POLICY,
+  evaluateConductaBand,
+  type BehaviorPolicyConfig,
+} from '../lib/comportamiento';
+import {
   canApplyBulkPreset,
   canEditArea,
   canEditBlock,
@@ -72,6 +77,7 @@ interface Step3BulkAndEditProps {
   session?: AuthSession | null;
   rolesConfigured?: boolean;
   catalog?: PresetCatalog | null;
+  behaviorPolicy?: BehaviorPolicyConfig;
   savingBlock?: BlockKey | null;
   onSelectStudentIndex: (idx: number) => void;
   onApplyBulk: (profile: BulkProfilePayload) => void;
@@ -301,6 +307,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
   session = null,
   rolesConfigured = false,
   catalog = null,
+  behaviorPolicy = DEFAULT_BEHAVIOR_POLICY,
   savingBlock = null,
   onSelectStudentIndex,
   onApplyBulk,
@@ -1589,84 +1596,141 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
               {/* VI. NOTA DE CONDUCTA */}
               <fieldset disabled={!canEditV_VI} className="space-y-3 rounded-xl bg-white p-4 border border-[#94B8D3] shadow-sm">
                 {renderBlockHeader('V_VI', 'VI. Nota de conducta', canEditV_VI)}
-                <div className="flex flex-wrap items-center gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Nota obtenida (0 a 20)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={20}
-                      value={currentStudent.conductaPuntaje}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        const lvl = scoreToNivelLogro(val);
-                        onUpdateStudent(currentStudent.id, {
-                          conductaPuntaje: val,
-                          ...(lvl ? { conductaNota: lvl } : {}),
-                          personalizado: true,
-                        });
-                      }}
-                      className="w-24 h-9 px-3 text-sm font-semibold bg-white border border-slate-300 rounded-lg tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Equivalencia
-                    </label>
-                    <div className="inline-flex rounded-lg border border-slate-300 overflow-hidden">
-                      {(['AD', 'A', 'B', 'C'] as NivelLogro[]).map((lvl) => (
-                        <button
-                          key={lvl}
-                          type="button"
-                          onClick={() =>
+                {(() => {
+                  const band = evaluateConductaBand(
+                    currentStudent.conductaPuntaje,
+                    behaviorPolicy.escalaConfirmada
+                  );
+                  const missingRequiredDesc =
+                    band.requiresQualitativeDescription &&
+                    !currentStudent.conductaDescripcion?.trim();
+                  return (
+                    <>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div>
+                          <label className="block text-xs font-medium text-slate-700 mb-1">
+                            Nota obtenida (0 a 20)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={20}
+                            value={currentStudent.conductaPuntaje}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const nextBand = evaluateConductaBand(
+                                val,
+                                behaviorPolicy.escalaConfirmada
+                              );
+                              onUpdateStudent(currentStudent.id, {
+                                conductaPuntaje: val,
+                                ...(nextBand.equivalencia
+                                  ? { conductaNota: nextBand.equivalencia }
+                                  : {}),
+                                personalizado: true,
+                              });
+                            }}
+                            className="w-24 h-9 px-3 text-sm font-semibold bg-white border border-slate-300 rounded-lg tabular-nums"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-slate-700 mb-1">
+                            Equivalencia
+                          </label>
+                          <div className="inline-flex rounded-lg border border-slate-300 overflow-hidden">
+                            {(['AD', 'A', 'B', 'C'] as NivelLogro[]).map((lvl) => (
+                              <button
+                                key={lvl}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateStudent(currentStudent.id, {
+                                    conductaNota: lvl,
+                                    personalizado: true,
+                                  })
+                                }
+                                className={`px-3 h-9 text-xs font-bold cursor-pointer ${
+                                  currentStudent.conductaNota === lvl
+                                    ? 'bg-[#0369A1] text-white'
+                                    : 'bg-white text-slate-600 hover:bg-sky-50'
+                                }`}
+                              >
+                                {lvl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        {band.condicion && (
+                          <div className="pt-5 text-xs font-medium text-slate-700">
+                            Condición:{' '}
+                            <span
+                              className={
+                                band.needsScaleTieBreak
+                                  ? 'text-amber-700 font-semibold'
+                                  : 'text-[#0B2D4F] font-semibold'
+                              }
+                            >
+                              {band.condicion}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      {band.needsScaleTieBreak && (
+                        <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                          <strong>Nota 11 pendiente de desempate:</strong> Dirección respondió «
+                          {behaviorPolicy.respuestaDireccion}» (Escala A: 12–13 Regular / 00–11
+                          Deficiente vs. Escala B: 11–13 Regular / 00–10 Deficiente). El candado de
+                          descripción cualitativa (&lt; {behaviorPolicy.sustentoObligatorioSiMenorQue})
+                          sigue activo en ambos casos.
+                        </div>
+                      )}
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Descripción{' '}
+                          {band.requiresQualitativeDescription && (
+                            <span className="text-red-700 font-semibold">
+                              * (obligatoria para nota &lt; {behaviorPolicy.sustentoObligatorioSiMenorQue})
+                            </span>
+                          )}
+                        </label>
+                        <textarea
+                          rows={3}
+                          aria-required={band.requiresQualitativeDescription}
+                          value={currentStudent.conductaDescripcion}
+                          onChange={(e) =>
                             onUpdateStudent(currentStudent.id, {
-                              conductaNota: lvl,
+                              conductaDescripcion: e.target.value,
                               personalizado: true,
                             })
                           }
-                          className={`px-3 h-9 text-xs font-bold cursor-pointer ${
-                            currentStudent.conductaNota === lvl
-                              ? 'bg-[#0369A1] text-white'
-                              : 'bg-white text-slate-600 hover:bg-sky-50'
+                          className={`w-full p-2.5 text-sm bg-white border rounded-lg ${
+                            missingRequiredDesc
+                              ? 'border-red-500 ring-1 ring-red-200'
+                              : 'border-slate-300'
                           }`}
-                        >
-                          {lvl}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Descripción
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={currentStudent.conductaDescripcion}
-                    onChange={(e) =>
-                      onUpdateStudent(currentStudent.id, {
-                        conductaDescripcion: e.target.value,
-                        personalizado: true,
-                      })
-                    }
-                    className="w-full p-2.5 text-sm bg-white border border-slate-300 rounded-lg"
-                  />
-                  <PhraseChipsGrouped
-                    groups={resolvedCatalog.conducta}
-                    value={currentStudent.conductaDescripcion}
-                    onToggle={(p) =>
-                      onUpdateStudent(currentStudent.id, {
-                        conductaDescripcion: togglePhraseInText(
-                          currentStudent.conductaDescripcion,
-                          p
-                        ),
-                        personalizado: true,
-                      })
-                    }
-                  />
-                </div>
+                        />
+                        {missingRequiredDesc && (
+                          <p className="mt-1 text-xs font-medium text-red-700">
+                            No se podrá guardar hasta registrar una descripción cualitativa basada en
+                            hechos observables del bimestre.
+                          </p>
+                        )}
+                        <PhraseChipsGrouped
+                          groups={resolvedCatalog.conducta}
+                          value={currentStudent.conductaDescripcion}
+                          onToggle={(p) =>
+                            onUpdateStudent(currentStudent.id, {
+                              conductaDescripcion: togglePhraseInText(
+                                currentStudent.conductaDescripcion,
+                                p
+                              ),
+                              personalizado: true,
+                            })
+                          }
+                        />
+                      </div>
+                    </>
+                  );
+                })()}
               </fieldset>
 
               {/* VII. BARRERAS Y APOYOS EDUCATIVOS */}
@@ -1876,10 +1940,15 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                           disabled={!canEditV_VI}
                           value={s.conductaPuntaje}
                           onChange={(e) => {
-                            const lvl = scoreToNivelLogro(e.target.value);
+                            const nextBand = evaluateConductaBand(
+                              e.target.value,
+                              behaviorPolicy.escalaConfirmada
+                            );
                             onUpdateStudent(s.id, {
                               conductaPuntaje: e.target.value,
-                              ...(lvl ? { conductaNota: lvl } : {}),
+                              ...(nextBand.equivalencia
+                                ? { conductaNota: nextBand.equivalencia }
+                                : {}),
                               personalizado: true,
                             });
                           }}
@@ -1984,11 +2053,16 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                     max={20}
                     value={modalProfile.conductaPuntaje}
                     onChange={(e) => {
-                      const lvl = scoreToNivelLogro(e.target.value);
+                      const nextBand = evaluateConductaBand(
+                        e.target.value,
+                        behaviorPolicy.escalaConfirmada
+                      );
                       setModalProfile({
                         ...modalProfile,
                         conductaPuntaje: e.target.value,
-                        ...(lvl ? { conductaNota: lvl } : {}),
+                        ...(nextBand.equivalencia
+                          ? { conductaNota: nextBand.equivalencia }
+                          : {}),
                       });
                     }}
                     className="w-full h-9 px-3 border border-slate-300 rounded-md tabular-nums"
