@@ -7,6 +7,7 @@ import type {
   NivelEducativo,
   NivelLogro,
   SedeColegio,
+  SituacionAfectaOption,
   StudentRecord,
   ViveConOption,
   ViveConSingle,
@@ -666,58 +667,416 @@ export const SAMPLE_STUDENTS_RAW = [
   'HUAMÁN CCAPA, Luis Alberto, 14',
 ].join('\n');
 
-export function parseStudentLines(raw: string): Array<{
+export interface ParsedStudentLine {
   name: string;
   edad: string;
   hermanos: string;
   contacto: string;
-}> {
-  return raw
+  conQuienVive: string;
+  comprensionLectora: ComprensionLectoraOption | '';
+  asisteRegularmente: FrecuenciaItem | '';
+  conductaPuntaje: string;
+  criteriosResumen: string;
+  calificativosResumen: string;
+  areasLogros: Record<string, { nota: NivelLogro; descripcion: string }>;
+}
+
+const AREA_ALIAS_MAP: Array<{ re: RegExp; canonical: string }> = [
+  { re: /^(mat|mate|matematica|matematicas)$/i, canonical: 'Matemática' },
+  { re: /^(com|comu|comunicacion)$/i, canonical: 'Comunicación' },
+  { re: /^(ps|pers|personal social|dpcc|ccss|ciencias sociales)$/i, canonical: 'Personal Social' },
+  { re: /^(cyt|cta|ciencia|ciencia y tecnologia)$/i, canonical: 'Ciencia y Tecnología' },
+  { re: /^(ing|ingles|ingles como lengua extranjera)$/i, canonical: 'Inglés como lengua extranjera' },
+  { re: /^(art|arte|arte y cultura)$/i, canonical: 'Arte y Cultura' },
+  { re: /^(ef|ed fisica|educacion fisica)$/i, canonical: 'Educación Física' },
+  { re: /^(otr|otras|rel|erel|religion|ept|educacion para el trabajo|tutoria)$/i, canonical: 'Otras' },
+];
+
+const VIVE_CON_RE =
+  /\b(madre|padre|mam[aá]|pap[aá]|abuel[ao]|t[ií][ao]|herman[ao]s?|padrastro|madrastra|apoderad[ao]|tutor[ao]?|cuidador[ao]?|solo|sola|familiar)\b/i;
+
+const HERMANO_PREFIX_RE = /^(herman[ao]s?|hermanos?\s*\/?\s*lugar)\s*:/i;
+const CRITERIOS_RE = /(?:^|\s|·)(cl|lectura|asist\.?|asistencia|cond\.?|conducta)\s*[:=]|\/\s*20\b/i;
+const CALIFICATIVOS_COUNT_RE = /\b(AD|A|B|C)\s*:\s*\d+\b/gi;
+const CALIFICATIVOS_AREA_RE = /([A-Za-zÁÉÍÓÚÜÑáéíóúüñ.\s]{2,35}?)\s*[:=]\s*(AD|A|B|C)\b/gi;
+
+function isPhoneToken(value: string): boolean {
+  const digits = value.replace(/[\s\-().+]/g, '');
+  return /^9\d{8}$/.test(digits) || (/^\d{9,11}$/.test(digits) && digits.includes('9'));
+}
+
+function isAgeToken(value: string): boolean {
+  if (!/^\d{1,2}$/.test(value)) return false;
+  const n = Number(value);
+  return n >= 5 && n <= 25;
+}
+
+function resolveCanonicalArea(raw: string, validAreas: string[] = []): string | null {
+  const norm = raw
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  if (!norm) return null;
+  for (const area of validAreas) {
+    const aNorm = area
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+    if (aNorm === norm || aNorm.startsWith(norm)) return area;
+  }
+  for (const alias of AREA_ALIAS_MAP) {
+    if (alias.re.test(norm)) return alias.canonical;
+  }
+  return null;
+}
+
+export function parseViveConFields(conQuienViveRaw: string): {
+  conQuienVive: string;
+  viveCon: ViveConOption;
+  viveConMulti: ViveConSingle[];
+  viveConObs: string;
+} {
+  const text = conQuienViveRaw.trim();
+  if (!text) {
+    return {
+      conQuienVive: '',
+      viveCon: '' as ViveConOption,
+      viveConMulti: [],
+      viveConObs: '',
+    };
+  }
+  const hasMadre = /\b(madre|mam[aá])\b/i.test(text);
+  const hasPadre = /\b(padre|pap[aá])\b/i.test(text);
+  const hasOtro =
+    /\b(t[ií][ao]|abuel[ao]|herman[ao]s?|cuidador[ao]?|tutor[ao]?|apoderad[ao]|padrastro|madrastra|familiar|solo|sola|otro)\b/i.test(
+      text
+    );
+
+  const viveConMulti: ViveConSingle[] = [];
+  if (hasMadre) viveConMulti.push('Madre');
+  if (hasPadre) viveConMulti.push('Padre');
+  if (hasOtro || (!hasMadre && !hasPadre)) viveConMulti.push('Otro familiar o cuidador');
+
+  const viveCon: ViveConOption =
+    hasMadre && hasPadre
+      ? 'Madre y Padre'
+      : hasMadre
+      ? 'Madre'
+      : hasPadre
+      ? 'Padre'
+      : 'Otro familiar o cuidador';
+
+  return {
+    conQuienVive: text,
+    viveCon,
+    viveConMulti,
+    viveConObs: `Vive con: ${text}.`,
+  };
+}
+
+function parseCriteriosToken(text: string): {
+  comprensionLectora: ComprensionLectoraOption | '';
+  asisteRegularmente: FrecuenciaItem | '';
+  conductaPuntaje: string;
+  resumen: string;
+} {
+  let comprensionLectora: ComprensionLectoraOption | '' = '';
+  let asisteRegularmente: FrecuenciaItem | '' = '';
+  let conductaPuntaje = '';
+
+  if (/en\s+inicio/i.test(text)) comprensionLectora = 'En inicio';
+  else if (/en\s+proceso/i.test(text)) comprensionLectora = 'En proceso';
+  else if (/logrado/i.test(text)) comprensionLectora = 'Logrado';
+
+  if (/casi\s+nunca/i.test(text)) asisteRegularmente = 'Casi Nunca';
+  else if (/ocasionalmente/i.test(text)) asisteRegularmente = 'Ocasionalmente';
+  else if (/siempre/i.test(text)) asisteRegularmente = 'Siempre';
+
+  const condMatch =
+    text.match(/(?:cond\.?|conducta)\s*[:=]?\s*(\d{1,2}(?:[.,]\d)?)(?:\s*\/\s*20)?/i) ||
+    text.match(/\b(\d{1,2}(?:[.,]\d)?)\s*\/\s*20\b/);
+  if (condMatch) {
+    const score = Number(condMatch[1].replace(',', '.'));
+    if (Number.isFinite(score) && score >= 0 && score <= 20) {
+      conductaPuntaje = condMatch[1].replace(',', '.');
+    }
+  }
+
+  return {
+    comprensionLectora,
+    asisteRegularmente,
+    conductaPuntaje,
+    resumen: text.trim(),
+  };
+}
+
+function parseCalificativosToken(
+  text: string,
+  validAreas: string[] = []
+): {
+  resumen: string;
+  areasLogros: Record<string, { nota: NivelLogro; descripcion: string }>;
+} {
+  const trimmed = text.trim();
+  const areasLogros: Record<string, { nota: NivelLogro; descripcion: string }> = {};
+  if (!trimmed) return { resumen: '', areasLogros };
+
+  // Extract explicit area:nota pairs (e.g. "Matemática:AD", "Mat:A")
+  CALIFICATIVOS_AREA_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = CALIFICATIVOS_AREA_RE.exec(trimmed)) !== null) {
+    const rawArea = m[1].trim();
+    const nota = m[2].toUpperCase() as NivelLogro;
+    if (/^(AD|A|B|C|CL|COND|ASIST)$/i.test(rawArea)) continue;
+    const canonical = resolveCanonicalArea(rawArea, validAreas);
+    if (canonical) {
+      areasLogros[canonical] = { nota, descripcion: '' };
+    }
+  }
+
+  return {
+    resumen: trimmed,
+    areasLogros,
+  };
+}
+
+function isCalificativosToken(value: string): boolean {
+  const t = value.trim();
+  if (!t) return false;
+  CALIFICATIVOS_COUNT_RE.lastIndex = 0;
+  if (CALIFICATIVOS_COUNT_RE.test(t)) return true;
+  CALIFICATIVOS_AREA_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = CALIFICATIVOS_AREA_RE.exec(t)) !== null) {
+    const canonical = resolveCanonicalArea(m[1]);
+    if (canonical) return true;
+  }
+  return false;
+}
+
+export function createStudentFromParsedLine(
+  parsed: ParsedStudentLine,
+  index: number
+): StudentRecord {
+  const viveInfo = parseViveConFields(parsed.conQuienVive);
+  const condNum = Number(String(parsed.conductaPuntaje || '').replace(',', '.'));
+  const requiereSustentoConducta =
+    Boolean(parsed.conductaPuntaje.trim()) && Number.isFinite(condNum) && condNum < 14;
+
+  const porArea = Object.entries(parsed.areasLogros).map(([area, entry]) => ({
+    area,
+    nota: entry.nota,
+  }));
+  const hasCriterios = Boolean(
+    parsed.criteriosResumen ||
+      parsed.comprensionLectora ||
+      parsed.asisteRegularmente ||
+      parsed.conductaPuntaje
+  );
+  const hasCalificativos = Boolean(parsed.calificativosResumen || porArea.length > 0);
+
+  return {
+    id: createStudentId(index),
+    name: parsed.name.trim(),
+    edad: parsed.edad.trim(),
+    hermanos: parsed.hermanos.trim(),
+    contacto: parsed.contacto.trim(),
+    conQuienVive: viveInfo.conQuienVive,
+    viveCon: viveInfo.viveCon,
+    viveConMulti: viveInfo.viveConMulti,
+    viveConObs: viveInfo.viveConObs,
+    participacionFamilia: '' as FrecuenciaItem,
+    participacionObs: '',
+    comunicacionFamilia: '' as FrecuenciaItem,
+    comunicacionObs: '',
+    situacionAfecta: '' as SituacionAfectaOption,
+    situacionAfectaObs: '',
+    apoyoFamilia: '' as FrecuenciaItem,
+    apoyoFamiliaObs: '',
+    fortalezas: '',
+    debilidades: '',
+    relacionCompaneros: '',
+    comprensionLectora: parsed.comprensionLectora as ComprensionLectoraOption,
+    areasLogros: parsed.areasLogros,
+    asisteRegularmente: parsed.asisteRegularmente as FrecuenciaItem,
+    asisteObs: '',
+    llegaPuntualmente: '' as FrecuenciaItem,
+    puntualObs: '',
+    justificaFaltas: '' as FrecuenciaItem,
+    justificaObs: '',
+    conductaNota: '' as NivelLogro,
+    conductaPuntaje: parsed.conductaPuntaje,
+    conductaDescripcion: '',
+    barreraEducativa: '',
+    apoyoRequerido: '',
+    recomendaciones: '',
+    ...(hasCriterios
+      ? {
+          criterios: {
+            resumen: parsed.criteriosResumen,
+            comprensionLectora: parsed.comprensionLectora,
+            asistencia: parsed.asisteRegularmente,
+            conductaPuntaje: parsed.conductaPuntaje,
+            requiereSustentoConducta,
+          },
+        }
+      : {}),
+    ...(hasCalificativos
+      ? {
+          calificativos: {
+            resumen: parsed.calificativosResumen,
+            areasCount: porArea.length,
+            porArea,
+          },
+        }
+      : {}),
+    personalizado: false,
+  };
+}
+
+export function parseStudentLines(
+  raw: string,
+  validAreas: string[] = []
+): ParsedStudentLine[] {
+  const lines = raw
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      // Remove optional leading list numbers like "1. " or "01\t"
-      const cleaned = line.replace(/^\d{1,3}[\.\)\-\t]+\s*/, '').trim();
-      const parts = cleaned
-        .split(/[\t;|]+|,\s*(?=\d{1,2}(?:\s|$|,|;|\t))/)
-        .map((p) => p.trim())
-        .filter(Boolean);
+    .filter(Boolean);
 
-      if (parts.length === 1) {
-        const trailingAge = cleaned.match(/^(.+?),\s*(\d{1,2})$/);
-        if (trailingAge) {
-          return { name: trailingAge[1].trim(), edad: trailingAge[2], hermanos: '', contacto: '' };
-        }
-        return { name: cleaned, edad: '', hermanos: '', contacto: '' };
-      }
+  const results: ParsedStudentLine[] = [];
 
-      const name = parts[0];
-      let edad = '';
-      let hermanos = '';
-      let contacto = '';
-      for (let i = 1; i < parts.length; i++) {
-        const p = parts[i];
-        if (!edad && /^\d{1,2}$/.test(p)) {
-          edad = p;
-        } else if (!contacto && /9\d{8}/.test(p.replace(/\s+/g, ''))) {
-          contacto = p;
-        } else if (!hermanos && i >= 2) {
-          hermanos = p;
-        } else {
-          // If it's a second text token (like first name after comma), join with name
-          if (!/\d/.test(p)) {
-            return {
-              name: `${name}, ${p}`.trim(),
-              edad: parts[i + 1] && /^\d{1,2}$/.test(parts[i + 1]) ? parts[i + 1] : '',
-              hermanos: '',
-              contacto: '',
-            };
-          }
-        }
+  for (const line of lines) {
+    // Skip pasted header row
+    if (
+      /apellidos|estudiante/i.test(line) &&
+      /(edad|contacto|vive|criterios|calificativos|hermanos)/i.test(line)
+    ) {
+      continue;
+    }
+
+    // Remove optional leading list numbers like "1. " or "01\t"
+    const cleaned = line.replace(/^\d{1,3}[\.\)\-\t]+\s*/, '').trim();
+    if (!cleaned) continue;
+
+    // Determine primary delimiter preserving empty columns (e.g. ", ,")
+    let rawCols: string[];
+    let usedComma = false;
+    if (cleaned.includes('\t')) {
+      rawCols = cleaned.split('\t').map((c) => c.trim());
+    } else if (cleaned.includes(';')) {
+      rawCols = cleaned.split(';').map((c) => c.trim());
+    } else if (cleaned.includes('|')) {
+      rawCols = cleaned.split('|').map((c) => c.trim());
+    } else {
+      usedComma = true;
+      rawCols = cleaned.split(',').map((c) => c.trim());
+    }
+
+    // Build student full name and extra columns
+    let name = rawCols[0] || '';
+    let extraStart = 1;
+
+    if (usedComma && rawCols.length >= 2) {
+      const second = rawCols[1] || '';
+      const secondIsData =
+        !second ||
+        /\d/.test(second) ||
+        isPhoneToken(second) ||
+        HERMANO_PREFIX_RE.test(second) ||
+        CRITERIOS_RE.test(second) ||
+        isCalificativosToken(second) ||
+        VIVE_CON_RE.test(second);
+      if (!secondIsData) {
+        name = `${name}, ${second}`.trim();
+        extraStart = 2;
       }
-      return { name, edad, hermanos, contacto };
+    }
+
+    if (!name.trim()) continue;
+
+    const extras = rawCols.slice(extraStart);
+    let edad = '';
+    let hermanos = '';
+    let contacto = '';
+    let conQuienVive = '';
+    let criteriosToken = '';
+    let calificativosToken = '';
+
+    const assigned = new Array<boolean>(extras.length).fill(false);
+
+    // Pass 1: classify unambiguous tokens by content
+    for (let i = 0; i < extras.length; i++) {
+      const token = extras[i];
+      if (!token) {
+        assigned[i] = true;
+        continue;
+      }
+      if (!edad && isAgeToken(token)) {
+        edad = token;
+        assigned[i] = true;
+      } else if (!contacto && isPhoneToken(token)) {
+        contacto = token;
+        assigned[i] = true;
+      } else if (!hermanos && HERMANO_PREFIX_RE.test(token)) {
+        hermanos = token;
+        assigned[i] = true;
+      } else if (!criteriosToken && CRITERIOS_RE.test(token)) {
+        criteriosToken = token;
+        assigned[i] = true;
+      } else if (!calificativosToken && isCalificativosToken(token)) {
+        calificativosToken = token;
+        assigned[i] = true;
+      }
+    }
+
+    // Pass 2: assign remaining text tokens (conQuienVive vs hermanos)
+    for (let i = 0; i < extras.length; i++) {
+      if (assigned[i]) continue;
+      const token = extras[i];
+      if (!conQuienVive && VIVE_CON_RE.test(token) && !HERMANO_PREFIX_RE.test(token)) {
+        conQuienVive = token;
+        assigned[i] = true;
+      } else if (!hermanos && i <= 1) {
+        hermanos = token;
+        assigned[i] = true;
+      } else if (!conQuienVive) {
+        conQuienVive = token;
+        assigned[i] = true;
+      } else if (!hermanos) {
+        hermanos = token;
+        assigned[i] = true;
+      }
+    }
+
+    const critParsed = criteriosToken
+      ? parseCriteriosToken(criteriosToken)
+      : {
+          comprensionLectora: '' as const,
+          asisteRegularmente: '' as const,
+          conductaPuntaje: '',
+          resumen: '',
+        };
+    const califParsed = calificativosToken
+      ? parseCalificativosToken(calificativosToken, validAreas)
+      : { resumen: '', areasLogros: {} };
+
+    results.push({
+      name: name.trim(),
+      edad,
+      hermanos,
+      contacto,
+      conQuienVive,
+      comprensionLectora: critParsed.comprensionLectora,
+      asisteRegularmente: critParsed.asisteRegularmente,
+      conductaPuntaje: critParsed.conductaPuntaje,
+      criteriosResumen: critParsed.resumen,
+      calificativosResumen: califParsed.resumen,
+      areasLogros: califParsed.areasLogros,
     });
+  }
+
+  return results;
 }
 
 export function getAverageNota(student: StudentRecord, areas: string[]): NivelLogro {

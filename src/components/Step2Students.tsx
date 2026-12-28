@@ -13,10 +13,10 @@ import {
 } from 'lucide-react';
 import type { NominaMeta, StudentRecord } from '../types';
 import {
-  BULK_PROFILE_PRESETS,
   SAMPLE_STUDENTS_RAW,
-  createStudentFromProfile,
+  createStudentFromParsedLine,
   parseStudentLines,
+  parseViveConFields,
 } from '../lib/templates';
 
 interface Step2StudentsProps {
@@ -86,58 +86,126 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
     window.setTimeout(() => setNotice(null), 3500);
   };
 
+  const normalizeStudentKey = (value: string): string =>
+    value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Za-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toUpperCase();
+
+  const mergeParsedIntoExisting = (
+    existing: StudentRecord,
+    parsed: ReturnType<typeof parseStudentLines>[number]
+  ): StudentRecord => {
+    const viveInfo = parsed.conQuienVive ? parseViveConFields(parsed.conQuienVive) : null;
+    const condScore = parsed.conductaPuntaje || existing.conductaPuntaje || '';
+    const condNum = Number(String(condScore).replace(',', '.'));
+    const nextAreas = { ...(existing.areasLogros || {}), ...(parsed.areasLogros || {}) };
+    const hasParsedCrit = Boolean(
+      parsed.criteriosResumen ||
+        parsed.comprensionLectora ||
+        parsed.asisteRegularmente ||
+        parsed.conductaPuntaje
+    );
+    const hasParsedCalif = Boolean(
+      parsed.calificativosResumen || Object.keys(parsed.areasLogros || {}).length > 0
+    );
+    return {
+      ...existing,
+      name: parsed.name || existing.name,
+      edad: parsed.edad || existing.edad,
+      hermanos: parsed.hermanos || existing.hermanos,
+      contacto: parsed.contacto || existing.contacto,
+      ...(viveInfo
+        ? {
+            conQuienVive: viveInfo.conQuienVive,
+            viveCon: viveInfo.viveCon,
+            viveConMulti: viveInfo.viveConMulti,
+            viveConObs: viveInfo.viveConObs,
+          }
+        : {}),
+      ...(parsed.comprensionLectora ? { comprensionLectora: parsed.comprensionLectora } : {}),
+      ...(parsed.asisteRegularmente ? { asisteRegularmente: parsed.asisteRegularmente } : {}),
+      ...(parsed.conductaPuntaje ? { conductaPuntaje: parsed.conductaPuntaje } : {}),
+      ...(hasParsedCrit
+        ? {
+            criterios: {
+              resumen: parsed.criteriosResumen,
+              comprensionLectora: parsed.comprensionLectora || existing.comprensionLectora,
+              asistencia: parsed.asisteRegularmente || existing.asisteRegularmente,
+              conductaPuntaje: condScore,
+              requiereSustentoConducta:
+                Boolean(String(condScore).trim()) && Number.isFinite(condNum) && condNum < 14,
+            },
+          }
+        : {}),
+      areasLogros: nextAreas,
+      ...(hasParsedCalif
+        ? {
+            calificativos: {
+              resumen: parsed.calificativosResumen,
+              areasCount: Object.keys(nextAreas).length,
+              porArea: Object.entries(nextAreas).map(([area, e]) => ({
+                area,
+                nota: e.nota,
+              })),
+            },
+          }
+        : {}),
+    };
+  };
+
   const handleAppendFromPaste = () => {
     if (isReadOnly) return;
-    const parsed = parseStudentLines(pasteText);
+    const parsed = parseStudentLines(pasteText, areas);
     if (!parsed.length) {
       showNotice('Pega al menos un nombre de estudiante en el cuadro.');
       return;
     }
-    const existingNames = new Set(students.map((s) => s.name.toLowerCase()));
-    const fresh = parsed
-      .filter((p) => !existingNames.has(p.name.toLowerCase()))
-      .map((p, idx) =>
-        createStudentFromProfile(
-          p.name,
-          p.edad,
-          areas,
-          BULK_PROFILE_PRESETS.A,
-          students.length + idx,
-          p.hermanos,
-          p.contacto
-        )
-      );
-    onSetStudents([...students, ...fresh]);
+    const nextList = [...students];
+    const indexByName = new Map<string, number>();
+    nextList.forEach((s, idx) => indexByName.set(normalizeStudentKey(s.name), idx));
+
+    let added = 0;
+    let updated = 0;
+    for (const p of parsed) {
+      const key = normalizeStudentKey(p.name);
+      const existingIdx = indexByName.get(key);
+      if (existingIdx !== undefined) {
+        nextList[existingIdx] = mergeParsedIntoExisting(nextList[existingIdx], p);
+        updated += 1;
+      } else {
+        const created = createStudentFromParsedLine(p, nextList.length);
+        indexByName.set(key, nextList.length);
+        nextList.push(created);
+        added += 1;
+      }
+    }
+    onSetStudents(nextList);
     setPasteText('');
     showNotice(
-      fresh.length === parsed.length
-        ? `Se agregaron ${fresh.length} estudiantes a la lista.`
-        : `Se agregaron ${fresh.length} nuevos estudiantes (${parsed.length - fresh.length} ya existían).`
+      updated > 0 && added > 0
+        ? `Se agregaron ${added} y se actualizaron ${updated} estudiantes en sus campos correspondientes.`
+        : updated > 0
+        ? `Se actualizaron ${updated} estudiantes con los campos pegados.`
+        : `Se agregaron ${added} estudiantes a la lista.`
     );
   };
 
   const handleReplaceFromPaste = () => {
     if (isReadOnly) return;
-    const parsed = parseStudentLines(pasteText);
+    const parsed = parseStudentLines(pasteText, areas);
     if (!parsed.length) {
       showNotice('Pega primero la lista que reemplazará a la actual.');
       return;
     }
-    const fresh = parsed.map((p, idx) =>
-      createStudentFromProfile(
-        p.name,
-        p.edad,
-        areas,
-        BULK_PROFILE_PRESETS.A,
-        idx,
-        p.hermanos,
-        p.contacto
-      )
-    );
+    const fresh = parsed.map((p, idx) => createStudentFromParsedLine(p, idx));
     onSetStudents(fresh);
     setPasteText('');
     setConfirmClearAll(false);
-    showNotice(`Lista reemplazada con ${fresh.length} estudiantes.`);
+    showNotice(`Lista reemplazada con ${fresh.length} estudiantes (campos ordenados automáticamente).`);
   };
 
   const handleClearAll = () => {
@@ -160,11 +228,20 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
     if (isReadOnly) return;
     const trimmed = manualName.trim();
     if (!trimmed) return;
-    const item = createStudentFromProfile(
-      trimmed,
-      manualAge.trim(),
-      areas,
-      BULK_PROFILE_PRESETS.A,
+    const item = createStudentFromParsedLine(
+      {
+        name: trimmed,
+        edad: manualAge.trim(),
+        hermanos: '',
+        contacto: '',
+        conQuienVive: '',
+        comprensionLectora: '',
+        asisteRegularmente: '',
+        conductaPuntaje: '',
+        criteriosResumen: '',
+        calificativosResumen: '',
+        areasLogros: {},
+      },
       students.length
     );
     onSetStudents([...students, item]);
@@ -232,11 +309,11 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
               Pega la relación de estudiantes
             </h2>
             <p className="text-sm text-slate-700 mt-1">
-              Copia y pega directamente desde Excel o SIAGIE (un estudiante por línea). Puedes incluir edad separada por coma o tabulación, por ejemplo:{' '}
+              Copia y pega directamente desde Excel o SIAGIE (un estudiante por línea). Se ordena automáticamente en cada columna:{' '}
               <span className="font-mono text-xs font-semibold text-[#0B3B60] bg-[#EAF3FA] px-1.5 py-0.5 rounded">
-                QUISPE MAMANI, Luis Alberto, 14
-              </span>
-              .
+                APELLIDOS, NOMBRES, Edad, Hermanos, Contacto, Con quién vive, Criterios, Calificativos
+              </span>{' '}
+              (los últimos campos son opcionales; puedes dejar espacios vacíos entre comas).
             </p>
           </div>
 
@@ -244,7 +321,7 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
             value={pasteText}
             onChange={(e) => setPasteText(e.target.value)}
             rows={6}
-            placeholder={`Ejemplo:\nAGUILAR QUISPE, María Fernanda, 14\nBARRANTES LÓPEZ, Carlos Daniel, 14\nCASTAÑEDA SALAS, Lucía Valentina, 13`}
+            placeholder={`Ejemplo:\nQUISPE MAMANI, Luis Alberto, 12, , 999888777, Madre y Padre\nHERRERA LÓPEZ, Sofía Camila, 12, Hermano: Mateo (2.° A), 988777666, Madre, CL: Logrado · Asist.: Siempre · Cond.: 16/20, AD:3 A:5`}
             className="w-full p-3.5 text-sm bg-slate-50 border border-slate-400 rounded-lg text-slate-900 placeholder:text-slate-500 font-sans focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0B3B60]/20 focus:border-[#0B3B60]"
           />
 
