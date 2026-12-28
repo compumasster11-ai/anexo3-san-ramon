@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  Upload,
   UserPlus,
 } from 'lucide-react';
 import type { NominaMeta, StudentRecord } from '../types';
@@ -27,6 +28,10 @@ interface Step2StudentsProps {
   demoMode?: boolean;
   nominaMeta?: NominaMeta;
   onRefreshNomina?: () => void;
+  onImportPayload?: (
+    file: File,
+    onProgress: (msg: string) => void
+  ) => Promise<{ ok: boolean; message: string }>;
   onSetStudents: (next: StudentRecord[]) => void;
   onUpdateStudent: (id: string, patch: Partial<StudentRecord>) => void;
   onDeleteStudent: (id: string) => void;
@@ -43,6 +48,7 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
   demoMode = false,
   nominaMeta,
   onRefreshNomina,
+  onImportPayload,
   onSetStudents,
   onUpdateStudent,
   onDeleteStudent,
@@ -55,6 +61,25 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
   const [manualAge, setManualAge] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [importingPayload, setImportingPayload] = useState(false);
+  const [importStatus, setImportStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const payloadInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handlePayloadFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onImportPayload || isReadOnly) return;
+    setImportingPayload(true);
+    setImportStatus({ ok: true, message: 'Leyendo archivo...' });
+    try {
+      const result = await onImportPayload(file, (msg) => {
+        setImportStatus({ ok: true, message: msg });
+      });
+      setImportStatus(result);
+    } finally {
+      setImportingPayload(false);
+    }
+  };
 
   const showNotice = (msg: string) => {
     setNotice(msg);
@@ -242,6 +267,26 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
                   Reemplazar lista
                 </button>
               )}
+              {onImportPayload && (
+                <>
+                  <input
+                    ref={payloadInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={(e) => void handlePayloadFileChange(e)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={importingPayload}
+                    onClick={() => payloadInputRef.current?.click()}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-400 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shadow-sm"
+                  >
+                    <Upload className="w-4 h-4" />
+                    {importingPayload ? 'Cargando...' : 'Cargar payload SIAGIE (.json)'}
+                  </button>
+                </>
+              )}
               {demoMode && (
                 <button
                   type="button"
@@ -252,8 +297,14 @@ export const Step2Students: React.FC<Step2StudentsProps> = ({
                 </button>
               )}
             </div>
-            {notice && (
-              <span className="text-sm font-medium text-emerald-700">{notice}</span>
+            {(importStatus || notice) && (
+              <span
+                className={`text-sm font-medium ${
+                  importStatus && !importStatus.ok ? 'text-red-700' : 'text-emerald-700'
+                }`}
+              >
+                {importStatus ? importStatus.message : notice}
+              </span>
             )}
           </div>
         </section>

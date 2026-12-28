@@ -329,6 +329,83 @@ export default function App() {
     return headers;
   }, []);
 
+  const handleImportSiagiePayload = useCallback(
+    async (
+      file: File,
+      onProgress: (msg: string) => void
+    ): Promise<{ ok: boolean; message: string }> => {
+      if (!status?.redisConnected) {
+        return { ok: false, message: 'Upstash Redis no está conectado en este servidor.' };
+      }
+      let parsed: unknown;
+      try {
+        const text = await file.text();
+        parsed = JSON.parse(text);
+      } catch {
+        return { ok: false, message: 'El archivo seleccionado no es un JSON válido.' };
+      }
+      const classrooms =
+        parsed && typeof parsed === 'object' && Array.isArray((parsed as { classrooms?: unknown }).classrooms)
+          ? (parsed as { classrooms: unknown[] }).classrooms
+          : null;
+      if (!classrooms || classrooms.length === 0) {
+        return {
+          ok: false,
+          message: 'El JSON no contiene la lista "classrooms" de siagie-2026-payload.json.',
+        };
+      }
+      if (classrooms.length > 150) {
+        return { ok: false, message: 'El archivo excede el máximo de 150 aulas.' };
+      }
+
+      const CHUNK_SIZE = 5;
+      let totalCreated = 0;
+      let totalUpdated = 0;
+      let totalStudents = 0;
+      for (let i = 0; i < classrooms.length; i += CHUNK_SIZE) {
+        const slice = classrooms.slice(i, i + CHUNK_SIZE);
+        const done = Math.min(i + slice.length, classrooms.length);
+        onProgress(`Cargando ${i + 1}–${done} de ${classrooms.length} aulas...`);
+        try {
+          const res = await fetch('/api/siagie/import-classrooms', {
+            method: 'POST',
+            headers: authHeaders(true),
+            body: JSON.stringify({ classrooms: slice }),
+          });
+          const data = (await res.json()) as {
+            ok?: boolean;
+            error?: string;
+            created?: number;
+            updated?: number;
+            studentsProcessed?: number;
+          };
+          if (!res.ok || !data.ok) {
+            return {
+              ok: false,
+              message: data.error || `Error en lote ${i + 1}–${done} (HTTP ${res.status}).`,
+            };
+          }
+          totalCreated += Number(data.created) || 0;
+          totalUpdated += Number(data.updated) || 0;
+          totalStudents += Number(data.studentsProcessed) || 0;
+        } catch {
+          return {
+            ok: false,
+            message: `Error de red al enviar aulas ${i + 1}–${done}.`,
+          };
+        }
+      }
+
+      await refreshAulas();
+      await refreshStep2Nomina(true);
+      return {
+        ok: true,
+        message: `${totalCreated + totalUpdated} aulas listas (${totalCreated} creadas, ${totalUpdated} actualizadas, ${totalStudents} registros procesados).`,
+      };
+    },
+    [status?.redisConnected, authHeaders, refreshAulas, refreshStep2Nomina]
+  );
+
   // Partial block save & server-side field-level merge (prevents silent overwrites across 127 users)
   const handleSaveBlock = useCallback(
     async (
@@ -1458,6 +1535,11 @@ export default function App() {
               demoMode={isDemoMode}
               nominaMeta={nominaMeta}
               onRefreshNomina={() => void refreshStep2Nomina(true)}
+              onImportPayload={
+                !rolesConfigured || session?.role === 'ROL_ADMIN'
+                  ? handleImportSiagiePayload
+                  : undefined
+              }
               onSetStudents={setStudents}
               onUpdateStudent={updateStudent}
               onDeleteStudent={deleteStudent}

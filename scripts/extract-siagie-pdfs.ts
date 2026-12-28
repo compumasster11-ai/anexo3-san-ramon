@@ -794,18 +794,25 @@ interface HeaderCol {
   rawLabel: string;
 }
 
-function classifyGeneralHeaderItem(label: string, x: number, allLabelsNorm: string): GeneralFieldKey | null {
+function classifyGeneralHeaderItem(
+  label: string,
+  x: number,
+  allLabelsNorm: string,
+  anchorMaxX: number
+): GeneralFieldKey | null {
   const t = normalizeHeaderToken(label);
   if (!t) return null;
 
-  // Student anchor columns (always on the left of tiled pages)
-  if (x < 450) {
+  // Student anchor columns (always on the left of the active header row)
+  if (x <= anchorMaxX + 20) {
     if (t === 'ITEM' || t === 'N°' || t === 'NUM') return 'item';
     if (t === 'GRADO') return 'grado';
     if (t.startsWith('SECCION')) return 'seccion';
-    if (t === 'DNI' && x < 240) return 'dni';
+    if (t === 'DNI') return 'dni';
     if (t.includes('COD.EST') || t.includes('COD EST') || t === 'COD. EST.' || t === 'COD.ESTUDIANTE') return 'codEst';
-    if ((t === 'APELLIDOS Y NOMBRES' || t === 'APELLIDOS Y NOMBRES 1') && x < 420) return 'nombre';
+  }
+  if ((t === 'APELLIDOS Y NOMBRES' || t === 'APELLIDOS Y NOMBRES 1') && x <= anchorMaxX + 180) {
+    return 'nombre';
   }
 
   // Exact numbered suffix detection for tiled Excel print-to-PDF
@@ -821,10 +828,15 @@ function classifyGeneralHeaderItem(label: string, x: number, allLabelsNorm: stri
   if (t.includes('DNI) 3') || t === 'DNI 3') return 'madreDni';
   if (t.includes('DNI) 2') || t === 'DNI 2') return 'padreDni';
   if (t.includes('DOCUMENTO NACIONAL DE IDENTIDAD') || t === 'DNI') {
-    if (allLabelsNorm.includes('APELLIDOS Y NOMBRES 5') && x > 600) return 'hermanoDni';
-    if (allLabelsNorm.includes('APELLIDOS Y NOMBRES 4') && x > 600) return 'apoderadoDni';
-    if (allLabelsNorm.includes('APELLIDOS Y NOMBRES 3') && x > 600) return 'madreDni';
-    if (allLabelsNorm.includes('APELLIDOS Y NOMBRES 2') && x > 500) return 'padreDni';
+    if (allLabelsNorm.includes('APELLIDOS Y NOMBRES 5') && x > anchorMaxX + 120) return 'hermanoDni';
+    if (allLabelsNorm.includes('APELLIDOS Y NOMBRES 4') && x > anchorMaxX + 120) return 'apoderadoDni';
+    if (allLabelsNorm.includes('APELLIDOS Y NOMBRES 3') && x > anchorMaxX + 120) return 'madreDni';
+    if (allLabelsNorm.includes('APELLIDOS Y NOMBRES 2') && x > anchorMaxX + 120) return 'padreDni';
+    if (allLabelsNorm.includes('DOMICILIO 4') && x > anchorMaxX + 120) return 'apoderadoDni';
+    if (allLabelsNorm.includes('DOMICILIO 3') && x > anchorMaxX + 120) return 'madreDni';
+    if (allLabelsNorm.includes('DOMICILIO 2') && x > anchorMaxX + 120) return 'padreDni';
+    if (allLabelsNorm.includes('GRADO QUE ESTUDIO') && x > anchorMaxX + 120) return 'hermanoDni';
+    if (x > anchorMaxX + 120) return 'padreDni';
     return 'dni';
   }
 
@@ -832,8 +844,8 @@ function classifyGeneralHeaderItem(label: string, x: number, allLabelsNorm: stri
   if (t.includes('DOMICILIO 3')) return 'madreDomicilio';
   if (t.includes('DOMICILIO 2')) return 'padreDomicilio';
   if (t === 'DOMICILIO') {
-    if (allLabelsNorm.includes('APELLIDOS Y NOMBRES 3') && x > 600) return 'madreDomicilio';
-    if (allLabelsNorm.includes('APELLIDOS Y NOMBRES 2') && x > 500) return 'padreDomicilio';
+    if (allLabelsNorm.includes('APELLIDOS Y NOMBRES 3') && x > anchorMaxX + 120) return 'madreDomicilio';
+    if (allLabelsNorm.includes('APELLIDOS Y NOMBRES 2') && x > anchorMaxX + 120) return 'padreDomicilio';
     return 'domicilio';
   }
 
@@ -841,8 +853,10 @@ function classifyGeneralHeaderItem(label: string, x: number, allLabelsNorm: stri
   if (t.includes('CELULAR 3')) return 'madreCelular';
   if (t.includes('CELULAR 2')) return 'padreCelular';
   if (t.includes('NUMERO DE CELULAR') || t === 'CELULAR') {
-    if (allLabelsNorm.includes('APELLIDOS Y NOMBRES 3') && x > 600) return 'madreCelular';
-    if (allLabelsNorm.includes('APELLIDOS Y NOMBRES 2') && x > 500) return 'padreCelular';
+    if (allLabelsNorm.includes('DOMICILIO 4') || allLabelsNorm.includes('APELLIDOS Y NOMBRES 4')) return 'apoderadoCelular';
+    if (allLabelsNorm.includes('DOMICILIO 3') || allLabelsNorm.includes('APELLIDOS Y NOMBRES 3')) return 'madreCelular';
+    if (allLabelsNorm.includes('VIVE CON EL ESTUDIANTE 2') && allLabelsNorm.includes('LUGAR DE NACIMIENTO 3')) return 'madreCelular';
+    if (allLabelsNorm.includes('CORREO ELECTRONICO') && allLabelsNorm.includes('LUGAR DE NACIMIENTO') && !allLabelsNorm.includes('TIPO DE SEGURO')) return 'padreCelular';
     return 'celularEst';
   }
 
@@ -850,12 +864,14 @@ function classifyGeneralHeaderItem(label: string, x: number, allLabelsNorm: stri
   if (t.includes('LUGAR DE NACIMIENTO 2')) return 'padreLugarNac';
   if (t.includes('LUGAR DE NACIMIENTO')) return 'lugarNac';
 
+  if (t.includes('VIVE CON EL ESTUDIANTE 3')) return 'apoderadoRelacion';
   if (t.includes('VIVE CON EL ESTUDIANTE 2')) return 'madreViveCon';
   if (t.includes('VIVE CON EL ESTUDIANTE')) return 'padreViveCon';
 
+  if (t.includes('CORREO ELECTRONICO 4') || t.includes('CORREO 4')) return 'padreCorreo';
   if (t.includes('CORREO ELECTRONICO 3') || t.includes('CORREO 3')) return 'madreCorreo';
   if (t.includes('CORREO ELECTRONICO 2') || t.includes('CORREO 2') || t.includes('CORREO ELECTRONICO') || t === 'CORREO') {
-    if (allLabelsNorm.includes('APELLIDOS Y NOMBRES 3') && x > 200) return 'madreCorreo';
+    if (allLabelsNorm.includes('LUGAR DE NACIMIENTO 3') || allLabelsNorm.includes('VIVE CON EL ESTUDIANTE 2')) return 'madreCorreo';
     return 'padreCorreo';
   }
 
@@ -863,80 +879,106 @@ function classifyGeneralHeaderItem(label: string, x: number, allLabelsNorm: stri
   if (t.includes('PROFESION O ACTIVIDAD')) return 'padreOcupacion';
 
   if (t.includes('FECHA DE NACIMIENTO')) return 'fechaNac';
-  if (t === 'EDAD') return 'edad';
-  if (t === 'DISTRITO') return 'distrito';
-  if (t === 'PROVINCIA') return 'provincia';
+  if (t.startsWith('EDAD')) return 'edad';
+  if (t.startsWith('DISTRITO')) return 'distrito';
+  if (t.startsWith('PROVINCIA')) return 'provincia';
   if (t.includes('TIPO DE SEGURO')) return 'seguro';
   if (t.includes('TIENE DISCAPACIDAD')) return 'discapacidad';
 
   return null;
 }
 
-function buildHeaderColumnsFromBand(bandItems: PdfItem[], pageWidth: number): HeaderCol[] {
-  // Merge wrapped header items that belong to the same column (close X center)
-  const sorted = [...bandItems].sort((a, b) => a.x - b.x);
-  const clusters: Array<{ xMin: number; xMax: number; items: PdfItem[] }> = [];
-
-  for (const it of sorted) {
-    // Check if an item is a merged header containing "RELACIÓN...APELLIDOS Y NOMBRES 5"
-    if (/T[ÍI]O\s*APELLIDOS Y NOMBRES\s*5/i.test(it.str)) {
-      const idx = it.str.search(/APELLIDOS Y NOMBRES\s*5/i);
-      const leftStr = it.str.slice(0, idx).trim();
-      const rightStr = it.str.slice(idx).trim();
-      const splitX = it.x + it.width * 0.55;
-      clusters.push({ xMin: it.x, xMax: splitX - 2, items: [{ ...it, str: leftStr, width: splitX - it.x }] });
-      clusters.push({ xMin: splitX, xMax: it.x + it.width, items: [{ ...it, str: rightStr, x: splitX }] });
+function splitMergedHeaderItems(items: PdfItem[]): PdfItem[] {
+  const out: PdfItem[] = [];
+  for (const it of items) {
+    // Merged "TIENE CERTIFICADO DE DISCAPACIDAD ... APELLIDOS Y NOMBRES 2"
+    const mPadre = it.str.search(/APELLIDOS Y NOMBRES\s*2/i);
+    if (mPadre > 10) {
+      const ratio = mPadre / it.str.length;
+      const splitX = it.x + it.width * Math.max(0.55, Math.min(0.8, ratio));
+      out.push({ ...it, str: it.str.slice(0, mPadre).trim(), width: splitX - it.x });
+      out.push({ ...it, str: it.str.slice(mPadre).trim(), x: splitX, width: it.x + it.width - splitX });
       continue;
     }
-
-    const prev = clusters[clusters.length - 1];
-    // Cluster if on a different Y line and horizontally close (same header cell wrapped over 2-3 lines)
-    if (prev && Math.abs(it.x - prev.xMin) <= 22 && prev.items.every((p) => Math.abs(p.y - it.y) >= 3)) {
-      prev.items.push(it);
-      prev.xMin = Math.min(prev.xMin, it.x);
-      prev.xMax = Math.max(prev.xMax, it.x + it.width);
-    } else {
-      clusters.push({ xMin: it.x, xMax: it.x + it.width, items: [it] });
+    // Merged "RELACIÓN CON EL ESTUDIANTE ... APELLIDOS Y NOMBRES 5"
+    const mHerm = it.str.search(/APELLIDOS Y NOMBRES\s*5/i);
+    if (mHerm > 10) {
+      const ratio = mHerm / it.str.length;
+      const splitX = it.x + it.width * Math.max(0.55, Math.min(0.82, ratio));
+      out.push({ ...it, str: it.str.slice(0, mHerm).trim(), width: splitX - it.x });
+      out.push({ ...it, str: it.str.slice(mHerm).trim(), x: splitX, width: it.x + it.width - splitX });
+      continue;
     }
+    out.push(it);
   }
+  return out;
+}
 
-  const labelObjs = clusters.map((c) => {
-    const ordered = [...c.items].sort((a, b) => a.y - b.y || a.x - b.x);
-    return {
-      x: c.xMin,
-      xMax: c.xMax,
-      label: normalizeWhitespace(ordered.map((o) => o.str).join(' ')),
-    };
+function buildHeaderColumnsFromRow(headerItems: PdfItem[], pageWidth: number): HeaderCol[] {
+  const splitItems = splitMergedHeaderItems(headerItems).sort((a, b) => a.x - b.x);
+  const allLabelsNorm = normalizeHeaderToken(splitItems.map((l) => l.str).join(' | '));
+
+  // Locate COD.EST header X so we know exact boundary between anchor columns and data columns
+  const codItem = splitItems.find((it) => {
+    const t = normalizeHeaderToken(it.str);
+    return t.includes('COD.EST') || t.includes('COD EST') || t === 'COD. EST.';
   });
+  const anchorMaxX = codItem ? codItem.x + 25 : 320;
 
-  const allLabelsNorm = normalizeHeaderToken(labelObjs.map((l) => l.label).join(' | '));
-  const rawCols: Array<{ field: GeneralFieldKey; x: number; rawLabel: string }> = [];
-
-  for (const lo of labelObjs) {
-    const field = classifyGeneralHeaderItem(lo.label, lo.x, allLabelsNorm);
-    if (field) {
-      rawCols.push({ field, x: lo.x, rawLabel: lo.label });
+  const rawCols: Array<{ field: GeneralFieldKey; x: number; width: number; rawLabel: string }> = [];
+  for (const it of splitItems) {
+    const field = classifyGeneralHeaderItem(it.str, it.x, allLabelsNorm, anchorMaxX);
+    if (field && !rawCols.some((r) => r.field === field)) {
+      rawCols.push({ field, x: it.x, width: it.width, rawLabel: it.str });
     }
   }
-
-  // Sort by X and compute non-overlapping column ranges
   rawCols.sort((a, b) => a.x - b.x);
+
   const cols: HeaderCol[] = [];
   for (let i = 0; i < rawCols.length; i++) {
     const cur = rawCols[i];
     const prev = rawCols[i - 1];
     const next = rawCols[i + 1];
-    const xStart = prev ? Math.min(cur.x - 4, (prev.x + cur.x) / 2) : 0;
-    const xEnd = next ? Math.min(next.x - 4, (cur.x + next.x) / 2) : pageWidth + 50;
-    // Actually use mid-gap towards next header start carefully (left-aligned Excel cells start near header x)
+
+    // Left-aligned data cells often start to the left of centered header labels
+    let xStart = i === 0 ? 0 : cur.x - 14;
+    if (cur.field === 'nombre' && prev?.field === 'codEst') {
+      // COD.EST values are 14 digits (~55pt wide)
+      xStart = prev.x + 54;
+    } else if (cur.field === 'padreNombre' && prev) {
+      xStart = Math.max(prev.x + 30, cur.x - 16);
+    } else if (cur.field === 'madreNombre' && prev?.field === 'codEst') {
+      xStart = prev.x + 54;
+    } else if (cur.field === 'apoderadoNombre' && prev) {
+      xStart = Math.max(prev.x + 30, cur.x - 16);
+    } else if (cur.field === 'hermanoNombre' && prev) {
+      xStart = Math.max(prev.x + 30, cur.x - 20);
+    }
+
+    let xEnd = next ? next.x - 14 : pageWidth + 50;
+    if (next?.field === 'nombre' && cur.field === 'codEst') {
+      xEnd = cur.x + 54;
+    }
+    if (cur.field === 'dni' && next?.field === 'codEst') {
+      xStart = cur.x - 14;
+      xEnd = next.x - 4;
+    }
+    if (cur.field === 'grado' && next?.field === 'seccion') {
+      xStart = cur.x - 12;
+      xEnd = next.x - 8;
+    }
+    if (cur.field === 'seccion' && next?.field === 'dni') {
+      xStart = cur.x - 8;
+      xEnd = next.x - 8;
+    }
+    if (xEnd <= xStart) xEnd = xStart + 20;
+
     cols.push({
       field: cur.field,
-      xStart: i === 0 ? 0 : cur.x - 10,
-      xEnd: next ? next.x - 10 : pageWidth + 50,
+      xStart,
+      xEnd,
       rawLabel: cur.rawLabel,
     });
-    void xStart;
-    void xEnd;
   }
   return cols;
 }
@@ -1059,7 +1101,7 @@ function assignNonEmpty(rec: GeneralStudentInfo, field: GeneralFieldKey, value: 
       setIfEmpty('domicilio', v);
       break;
     case 'celularEst': {
-      const ph = extractValidPhone(v);
+      const ph = extractValidPhone(v.replace(/\s+/g, ''));
       if (ph) setIfEmpty('celularEstudiante', ph);
       break;
     }
@@ -1080,7 +1122,7 @@ function assignNonEmpty(rec: GeneralStudentInfo, field: GeneralFieldKey, value: 
     case 'padreDomicilio':
       break;
     case 'padreCelular': {
-      const ph = extractValidPhone(v);
+      const ph = extractValidPhone(v.replace(/\s+/g, ''));
       if (ph) setIfEmpty('padreCelular', ph);
       break;
     }
@@ -1097,7 +1139,6 @@ function assignNonEmpty(rec: GeneralStudentInfo, field: GeneralFieldKey, value: 
       setIfEmpty('madreNombre', v);
       break;
     case 'madreDni': {
-      // Handle merged "41196839 Jr.Loreto 572" or "46463511 Cajamarca"
       const m = v.match(/^(\d{7,8})\s*(.*)$/);
       if (m) {
         setIfEmpty('madreDni', m[1]);
@@ -1106,7 +1147,6 @@ function assignNonEmpty(rec: GeneralStudentInfo, field: GeneralFieldKey, value: 
       break;
     }
     case 'madreDomicilio': {
-      // Handle shifted merged DNI+domicilio falling in madreDomicilio slot
       const m = v.match(/^(\d{7,8})\s+(.*)$/);
       if (m) {
         setIfEmpty('madreDni', m[1]);
@@ -1117,8 +1157,7 @@ function assignNonEmpty(rec: GeneralStudentInfo, field: GeneralFieldKey, value: 
       break;
     }
     case 'madreCelular': {
-      // Handle merged "990636078 Cajamarca" or just "Cajamarca"
-      const ph = extractValidPhone(v);
+      const ph = extractValidPhone(v.replace(/\s+/g, ''));
       if (ph) setIfEmpty('madreCelular', ph);
       break;
     }
@@ -1153,12 +1192,14 @@ function assignNonEmpty(rec: GeneralStudentInfo, field: GeneralFieldKey, value: 
       break;
     }
     case 'apoderadoCelular': {
-      const ph = extractValidPhone(v);
+      const ph = extractValidPhone(v.replace(/\s+/g, ''));
       if (ph) setIfEmpty('apoderadoCelular', ph);
       break;
     }
     case 'apoderadoRelacion':
-      if (v !== '0' && !/^#VALUE!/i.test(v)) setIfEmpty('apoderadoRelacion', v);
+      if (v !== '0' && !/^#VALUE!/i.test(v) && !isSi(v) && !isNo(v)) {
+        setIfEmpty('apoderadoRelacion', v);
+      }
       break;
     case 'hermanoNombre':
       if (isMeaningfulSibling(v)) setIfEmpty('hermanoNombre', v);
@@ -1217,7 +1258,6 @@ async function parseGeneralEstudiantesPdf(filePath: string): Promise<GeneralPars
       for (const r of rows) {
         const line = r.map((x) => x.str).join(' ');
         if (/#VALUE!/i.test(line)) continue;
-        // Expect: NUM | GRADO | SECCIÓN | DNI | TRASLADADO | APELLIDOS Y NOMBRES
         if (r.length < 5) continue;
         if (!/^\d{1,3}$/.test(r[0].str)) continue;
         const grado = normalizeGrado(r[1].str);
@@ -1228,62 +1268,58 @@ async function parseGeneralEstudiantesPdf(filePath: string): Promise<GeneralPars
         const rest = r.slice(4).map((x) => x.str);
         const motivoIdx = rest.findIndex((s) => /trasladado/i.test(s));
         const motivo = motivoIdx >= 0 ? rest[motivoIdx] : 'TRASLADADO';
-        const nombre = normalizeWhitespace(
-          rest.filter((_, idx) => idx !== motivoIdx).join(' ')
-        );
+        const nombre = normalizeWhitespace(rest.filter((_, idx) => idx !== motivoIdx).join(' '));
         trasladados.push({ num: r[0].str, grado, seccion, dni, motivo, nombre });
       }
       continue;
     }
 
-    // Dynamic header-band detection: find rows in y=20..125 that look like headers
-    const headerRowCandidates = items.filter((it) => it.y >= 15 && it.y <= 125);
-    const headerAnchor = headerRowCandidates.find((it) => {
-      const t = normalizeHeaderToken(it.str);
-      return (
-        t === 'ITEM' ||
-        t === 'GRADO' ||
-        t.startsWith('APELLIDOS Y NOMBRES') ||
-        t.startsWith('COD.EST') ||
-        t.startsWith('TIPO DE SEGURO') ||
-        t.startsWith('VIVE CON EL ESTUDIANTE') ||
-        t.startsWith('CORREO ELECTRONICO') ||
-        t.startsWith('PROFESION O ACTIVIDAD')
-      );
-    });
-
-    if (!headerAnchor) {
-      unrecognizedPages.push(p);
-      continue;
-    }
-
-    // Band around headerAnchor (multi-line Excel headers span ~45pt)
-    const bandItems = items.filter((it) => it.y >= headerAnchor.y - 28 && it.y <= headerAnchor.y + 32);
-    const cols = buildHeaderColumnsFromBand(bandItems, width);
-    if (cols.length < 3) {
-      unrecognizedPages.push(p);
-      continue;
-    }
-
-    const bodyStartY = Math.max(...bandItems.map((it) => it.y)) + 6;
-    const bodyItems = items.filter((it) => it.y >= bodyStartY);
-    const rows = groupByRows(bodyItems, 4.2);
-
-    const hasAnchorCols = cols.some((c) => c.field === 'dni') && cols.some((c) => c.field === 'grado');
-    const colForX = (x: number): HeaderCol | null => {
-      for (const c of cols) {
-        if (x >= c.xStart && x < c.xEnd) return c;
-      }
-      return cols[cols.length - 1] || null;
-    };
-
-    // Group wrapped 2-line Excel rows onto their anchor student row
-    let pageMatched = 0;
+    // Group items tightly (2.8pt) so +6pt right-column rows stay distinct from anchors
+    const rows = groupByRows(items, 2.8);
+    let activeCols: HeaderCol[] = [];
     let currentRec: GeneralStudentInfo | null = null;
     let currentRowY = -999;
+    let pageMatched = 0;
 
-    for (const r of rows) {
-      if (r.length === 0) continue;
+    const colForX = (x: number): HeaderCol | null => {
+      for (const c of activeCols) {
+        if (x >= c.xStart && x < c.xEnd) return c;
+      }
+      return activeCols[activeCols.length - 1] || null;
+    };
+
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const joinedNorm = normalizeHeaderToken(r.map((it) => it.str).join(' '));
+
+      // Detect repeating or mid-page header rows ("ITEM" + "GRADO" + "DNI")
+      if (joinedNorm.includes('ITEM') && joinedNorm.includes('GRADO') && joinedNorm.includes('DNI')) {
+        const headerBand: PdfItem[] = [...r];
+        // Also merge a split sibling header row within 2.5pt (e.g. y=88 right headers + y=89 left headers)
+        if (i > 0 && Math.abs(r[0].y - rows[i - 1][0].y) <= 2.5) {
+          const prevNorm = normalizeHeaderToken(rows[i - 1].map((it) => it.str).join(' '));
+          if (!prevNorm.includes('RELACION DE ESTUDIANTES') && !prevNorm.includes('DATOS DEL')) {
+            headerBand.push(...rows[i - 1]);
+          }
+        }
+        const built = buildHeaderColumnsFromRow(headerBand, width);
+        if (built.length >= 4) {
+          activeCols = built;
+          currentRec = null;
+          currentRowY = -999;
+          continue;
+        }
+      }
+
+      if (activeCols.length < 3) continue;
+      if (
+        joinedNorm.includes('INSTITUCION EDUCATIVA') ||
+        joinedNorm.includes('RELACION DE ESTUDIANTES MATRICULADOS') ||
+        joinedNorm.includes('SAN RAMON')
+      ) {
+        continue;
+      }
+
       const cellMap = new Map<GeneralFieldKey, string[]>();
       for (const it of r) {
         const col = colForX(it.x);
@@ -1300,10 +1336,11 @@ async function parseGeneralEstudiantesPdf(filePath: string): Promise<GeneralPars
       const rawCod = (cellMap.get('codEst') || []).join(' ').trim();
 
       const normGrado = normalizeGrado(rawGrado);
+      const dniDigits = rawDni.replace(/\D/g, '');
+      const codDigits = rawCod.replace(/\D/g, '');
+      const hasValidId = (dniDigits.length >= 6 && dniDigits.length <= 9) || codDigits.length >= 10;
       const isNewAnchor =
-        hasAnchorCols &&
-        GRADO_ORDER.includes(normGrado as (typeof GRADO_ORDER)[number]) &&
-        /^\d{6,9}$/.test(rawDni.replace(/\D/g, ''));
+        GRADO_ORDER.includes(normGrado as (typeof GRADO_ORDER)[number]) && hasValidId;
 
       if (isNewAnchor) {
         const rec = findGeneralStudentRecord(
@@ -1313,8 +1350,8 @@ async function parseGeneralEstudiantesPdf(filePath: string): Promise<GeneralPars
           normGrado,
           normalizeSeccion(rawSeccion),
           rawItem.replace(/\D/g, ''),
-          rawDni,
-          rawCod
+          dniDigits,
+          codDigits
         );
         currentRec = rec;
         currentRowY = r[0].y;
@@ -1324,19 +1361,28 @@ async function parseGeneralEstudiantesPdf(filePath: string): Promise<GeneralPars
         for (const [field, vals] of cellMap.entries()) {
           assignNonEmpty(rec, field, vals.join(' '));
         }
-      } else if (currentRec && Math.abs(r[0].y - currentRowY) <= 12) {
-        // Wrapped continuation line for same student row
+      } else if (currentRec && Math.abs(r[0].y - currentRowY) <= 9.5) {
+        // Right-column row offset (~6pt below anchor) or wrapped continuation line
         for (const [field, vals] of cellMap.entries()) {
-          if (field === 'item' || field === 'grado' || field === 'seccion' || field === 'dni' || field === 'codEst') continue;
+          if (
+            field === 'item' ||
+            field === 'grado' ||
+            field === 'seccion' ||
+            field === 'dni' ||
+            field === 'codEst'
+          ) {
+            continue;
+          }
           assignNonEmpty(currentRec, field, vals.join(' '));
         }
-      } else if (!hasAnchorCols) {
-        // Shifted page without full left anchor columns — try matching by any DNI/cod present
-        const anyDniMatch = r
-          .map((it) => it.str.match(/\b(\d{7,8})\b/))
-          .find((m) => m && records.has(primaryDniKey(m[1])));
-        if (anyDniMatch) {
-          const rec = records.get(primaryDniKey(anyDniMatch[1]))!;
+      } else if (hasValidId && !GRADO_ORDER.includes(normGrado as (typeof GRADO_ORDER)[number])) {
+        // Rare case where GRADO wrapped ±1-2pt below the DNI line
+        const existingKey =
+          (dniDigits && records.has(primaryDniKey(dniDigits)) && primaryDniKey(dniDigits)) ||
+          (codDigits && byCod.get(normalizeCodigoKey(codDigits))) ||
+          '';
+        if (existingKey) {
+          const rec = records.get(existingKey)!;
           currentRec = rec;
           currentRowY = r[0].y;
           pageMatched++;
@@ -1347,7 +1393,6 @@ async function parseGeneralEstudiantesPdf(filePath: string): Promise<GeneralPars
       }
     }
 
-    // Fallback check: detect unindexed pages
     if (pageMatched === 0) {
       unrecognizedPages.push(p);
     }
@@ -1825,10 +1870,12 @@ async function main(): Promise<void> {
     `  [GENERAL] páginas: ${generalRes.pages} · registros: ${generalRes.studentsCount} · trasladados: ${generalRes.trasladados.length} · páginas no reconocidas: ${generalRes.unrecognizedPages.length}`
   );
 
-  // Build lookup set of TRASLADADO DNIs (raw + zero-padded)
+  // Build lookup sets of TRASLADADO DNIs (raw + zero-padded) and normalized names
   const trasladadoDnis = new Set<string>();
+  const trasladadoNames = new Set<string>();
   for (const t of generalRes.trasladados) {
     for (const k of normalizeIdKeys(t.dni)) trasladadoDnis.add(k);
+    if (t.nombre) trasladadoNames.add(`${t.grado}|${normalizeNameKey(t.nombre)}`);
   }
 
   // Group consolidado students into classrooms, excluding TRASLADADOS
@@ -1846,7 +1893,10 @@ async function main(): Promise<void> {
   let withHermanos = 0;
 
   for (const cs of consolidadoMap.values()) {
-    const isTrasladado = normalizeIdKeys(cs.id).some((k) => trasladadoDnis.has(k));
+    const isTrasladado =
+      normalizeIdKeys(cs.id).some((k) => trasladadoDnis.has(k)) ||
+      (cs.codigoEstudiante && normalizeIdKeys(cs.codigoEstudiante).some((k) => trasladadoDnis.has(k))) ||
+      trasladadoNames.has(`${cs.grado}|${normalizeNameKey(cs.nombre)}`);
     if (isTrasladado) {
       excludedTrasladados.push({ grado: cs.grado, seccion: cs.seccion, id: cs.id, nombre: cs.nombre });
       continue;
@@ -1963,9 +2013,10 @@ async function main(): Promise<void> {
       if (tic) transversales.TIC = tic;
       if (auto) transversales['Autonomía'] = auto;
 
+      const realDni = gRec?.dni || (cs.codigoEstudiante ? normalizeCodigoKey(cs.codigoEstudiante) : cs.id);
       return {
-        id: cs.id || `${roomId}-s${idx + 1}`,
-        dni: cs.id,
+        id: realDni || cs.id || `${roomId}-s${idx + 1}`,
+        dni: realDni,
         codigoEstudiante: cs.codigoEstudiante || gRec?.codigoEstudiante || '',
         name: cs.nombre,
         nombre: cs.nombre,

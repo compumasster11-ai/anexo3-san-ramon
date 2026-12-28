@@ -2490,6 +2490,479 @@ async function startServer(): Promise<void> {
     }
   });
 
+  // Admin-only chunked SIAGIE full roster & grades import (creates missing classrooms,
+  // saves 30-day Redis backup before updating existing ones, preserves manual edits,
+  // behavior scores, attendance, family notes, and existing Block IV descriptions).
+  app.post('/api/siagie/import-classrooms', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (!isRedisConfigured()) {
+        res.status(503).json({
+          ok: false,
+          error: 'Upstash Redis no está configurado en el servidor.',
+        });
+        return;
+      }
+
+      const roleStore = await readRolePins();
+      let actorName = 'Admin / PIP';
+      if (isRoleAuthConfigured(roleStore)) {
+        const session = verifySessionToken(req);
+        if (!session) {
+          res.status(401).json({
+            ok: false,
+            error: 'Sesión requerida. Inicia sesión como Admin / PIP.',
+          });
+          return;
+        }
+        if (session.role !== 'ROL_ADMIN') {
+          res.status(403).json({
+            ok: false,
+            error: 'Solo Admin / PIP puede cargar la nómina SIAGIE en Redis.',
+          });
+          return;
+        }
+        actorName = getSafeString(session.displayName, 80) || 'Admin / PIP';
+      }
+
+      const body = (req.body && typeof req.body === 'object'
+        ? req.body
+        : {}) as Record<string, unknown>;
+      const classrooms = body.classrooms;
+
+      if (!Array.isArray(classrooms) || classrooms.length === 0) {
+        res.status(400).json({
+          ok: false,
+          error: 'Se requiere una lista no vacía de aulas en "classrooms".',
+        });
+        return;
+      }
+      if (classrooms.length > 15) {
+        res.status(400).json({
+          ok: false,
+          error: 'Máximo 15 aulas por lote. Divide la carga en bloques más pequeños.',
+        });
+        return;
+      }
+
+      const VALID_NOTAS = new Set(['AD', 'A', 'B', 'C']);
+      const DEFAULT_AREAS = [
+        'Comunicación',
+        'Matemática',
+        'Personal Social',
+        'Ciencia y Tecnología',
+        'Inglés como lengua extranjera',
+        'Arte y Cultura',
+        'Educación Física',
+        'Otras',
+      ];
+      const GRADO_LABEL_MAP: Record<string, string> = {
+        '1': '1.° de Secundaria',
+        '2': '2.° de Secundaria',
+        '3': '3.° de Secundaria',
+        '4': '4.° de Secundaria',
+        '5': '5.° de Secundaria',
+      };
+      const normKey = (v: unknown): string =>
+        getSafeString(v, 48).replace(/\s+/g, '').replace(/^0+/, '').toUpperCase();
+      const normName = (v: unknown): string =>
+        getSafeString(v, 180)
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^A-Z0-9\s]/gi, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .toUpperCase();
+      const normSeccion = (v: unknown): string =>
+        normalizeTextKey(v).replace(/[^a-z0-9]/g, '');
+      const buildCanonicalId = (sede: string, anio: string, gradoLabel: string, seccion: string): string => {
+        const slug = (val: string) =>
+          val
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '');
+        return `${slug(sede)}_${slug(anio)}_${slug(gradoLabel)}_${slug(seccion)}`.slice(0, 76);
+      };
+
+      const sanitizeAreasLogros = (
+        rawAreas: unknown
+      ): Record<string, { nota: string; descripcion: string }> => {
+        const clean: Record<string, { nota: string; descripcion: string }> = {};
+        if (!rawAreas || typeof rawAreas !== 'object' || Array.isArray(rawAreas)) return clean;
+        for (const [areaName, rawVal] of Object.entries(rawAreas as Record<string, unknown>)) {
+          const safeArea = getSafeString(areaName, 120).trim();
+          if (!safeArea || safeArea === '__proto__' || safeArea === 'constructor' || safeArea === 'prototype') {
+            continue;
+          }
+          if (typeof rawVal === 'string') {
+            const nota = rawVal.trim().toUpperCase();
+            if (VALID_NOTAS.has(nota)) {
+              clean[safeArea] = { nota, descripcion: '' };
+            }
+            continue;
+          }
+          if (!rawVal || typeof rawVal !== 'object' || Array.isArray(rawVal)) continue;
+          const obj = rawVal as Record<string, unknown>;
+          const notaRaw = getSafeString(obj.nota, 4).trim().toUpperCase();
+          if (notaRaw && !VALID_NOTAS.has(notaRaw)) continue;
+          const descripcion = getSafeString(obj.descripcion, 2000).trim();
+          if (notaRaw || descripcion) {
+            clean[safeArea] = { nota: notaRaw, descripcion };
+          }
+        }
+        return clean;
+      };
+
+      const sanitizeIncomingStudent = (
+        raw: Record<string, unknown>,
+        fallbackIndex: number
+      ): Record<string, unknown> | null => {
+        const name = getSafeString(raw.name ?? raw.nombre ?? raw.nombreCompleto, 180).trim();
+        if (!name) return null;
+        const dniDigits = getSafeString(raw.dni, 20).replace(/\D/g, '').slice(0, 12);
+        const edadDigits = getSafeString(raw.edad, 8).replace(/\D/g, '').slice(0, 3);
+        const conQuienVive = getSafeString(raw.conQuienVive ?? raw.viveCon, 100).trim();
+        const viveCon = getSafeString(raw.viveCon ?? raw.conQuienVive, 100).trim();
+        const rawId = getSafeString(raw.id, 80).trim();
+        const safeId =
+          rawId && /^[a-zA-Z0-9_-]{1,80}$/.test(rawId)
+            ? rawId
+            : `stu_${dniDigits || fallbackIndex + 1}`;
+        return {
+          id: safeId,
+          dni: dniDigits,
+          codigoEstudiante: getSafeString(raw.codigoEstudiante, 32).trim(),
+          name,
+          fechaNacimiento: getSafeString(raw.fechaNacimiento, 24).trim(),
+          edad: edadDigits,
+          conQuienVive,
+          viveCon,
+          viveConObs: getSafeString(raw.viveConObs, 200).trim(),
+          hermanos: getSafeString(raw.hermanos, 120).trim(),
+          contacto: getSafeString(raw.contacto, 60).trim(),
+          lugarNacimiento: getSafeString(raw.lugarNacimiento, 120).trim(),
+          domicilio: getSafeString(raw.domicilio, 200).trim(),
+          tipoSeguro: getSafeString(raw.tipoSeguro, 80).trim(),
+          discapacidad: getSafeString(raw.discapacidad, 120).trim(),
+          // Leave behavior / attendance / family reflection empty unless already saved in Redis
+          comprensionLectora: '',
+          asisteRegularmente: '',
+          llegaPuntualmente: '',
+          justificaFaltas: '',
+          conductaPuntaje: '',
+          conductaNota: '',
+          conductaDescripcion: '',
+          participacionFamilia: '',
+          comunicacionFamilia: '',
+          situacionAfecta: '',
+          apoyoFamilia: '',
+          areasLogros: sanitizeAreasLogros(raw.areasLogros),
+        };
+      };
+
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const nowIso = new Date().toISOString();
+      const editorLabel = `${actorName} (SIAGIE 2026)`;
+
+      let currentIndex = await readIndex();
+      if (currentIndex.length === 0) {
+        currentIndex = await rebuildIndexFromRedis();
+      }
+      const indexById = new Map(currentIndex.map((item) => [item.id, item]));
+
+      let created = 0;
+      let updated = 0;
+      let studentsProcessed = 0;
+      let backupsCreated = 0;
+      const results: Array<{
+        id: string;
+        status: 'created' | 'updated' | 'invalid';
+        studentCount: number;
+        error?: string;
+      }> = [];
+
+      for (const rawClassroom of classrooms) {
+        if (!rawClassroom || typeof rawClassroom !== 'object' || Array.isArray(rawClassroom)) {
+          results.push({ id: '', status: 'invalid', studentCount: 0, error: 'Aula inválida.' });
+          continue;
+        }
+        const entry = rawClassroom as Record<string, unknown>;
+        const rawCfg =
+          entry.config && typeof entry.config === 'object' && !Array.isArray(entry.config)
+            ? (entry.config as Record<string, unknown>)
+            : {};
+
+        const sede = getSafeString(rawCfg.sede ?? entry.sede, 80).trim() || 'Sede La Recoleta';
+        const anio = getSafeString(rawCfg.anio ?? entry.anio, 12).trim() || '2026';
+        const rawGrado = getSafeString(rawCfg.grado ?? entry.gradoLabel ?? entry.grado, 60).trim();
+        const gradoNum = normalizeGradoKey(rawGrado);
+        const gradoLabel = GRADO_LABEL_MAP[gradoNum] || rawGrado || '1.° de Secundaria';
+        const seccion = getSafeString(rawCfg.seccion ?? entry.seccion, 20).trim().toUpperCase();
+        const turno = getSafeString(rawCfg.turno ?? entry.turno, 24).trim();
+        const incomingStudents = entry.students;
+
+        if (!seccion || !Array.isArray(incomingStudents) || incomingStudents.length > 200) {
+          results.push({
+            id: getSafeString(entry.id, 80),
+            status: 'invalid',
+            studentCount: 0,
+            error: 'Sección o lista de estudiantes inválida (máx. 200).',
+          });
+          continue;
+        }
+
+        const nSede = normalizeSedeKey(sede);
+        const nAnio = normalizeTextKey(anio);
+        const nGrado = normalizeGradoKey(gradoLabel);
+        const nSeccion = normSeccion(seccion);
+
+        const existingIndexEntry = currentIndex.find(
+          (item) =>
+            ID_PATTERN.test(item.id) &&
+            normalizeSedeKey(item.sede) === nSede &&
+            normalizeTextKey(item.anio) === nAnio &&
+            normalizeGradoKey(item.grado) === nGrado &&
+            normSeccion(item.seccion) === nSeccion
+        );
+
+        const incomingId = getSafeString(entry.id, 80).trim();
+        const targetId = existingIndexEntry
+          ? existingIndexEntry.id
+          : ID_PATTERN.test(incomingId)
+          ? incomingId
+          : buildCanonicalId(sede, anio, gradoLabel, seccion);
+
+        if (!ID_PATTERN.test(targetId)) {
+          results.push({ id: targetId, status: 'invalid', studentCount: 0, error: 'ID inválido.' });
+          continue;
+        }
+
+        const cleanIncoming: Array<Record<string, unknown>> = [];
+        for (let i = 0; i < incomingStudents.length; i++) {
+          const s = incomingStudents[i];
+          if (!s || typeof s !== 'object' || Array.isArray(s)) continue;
+          const sanitized = sanitizeIncomingStudent(s as Record<string, unknown>, i);
+          if (sanitized) cleanIncoming.push(sanitized);
+        }
+
+        const key = `${AULA_PREFIX}${targetId}`;
+        const rawStored = await redisCommand<string | null>(['GET', key]);
+
+        if (typeof rawStored === 'string' && rawStored.trim()) {
+          // Backup existing classroom for 30 days before overwriting
+          const backupKey = `sanramon:backup:${timestamp}:${targetId}`;
+          await redisCommand(['SET', backupKey, rawStored, 'EX', String(60 * 60 * 24 * 30)]);
+          backupsCreated++;
+
+          const record = JSON.parse(rawStored) as StoredAulaRecord;
+          const storedStudents = Array.isArray(record.students)
+            ? (record.students as Array<Record<string, unknown>>)
+            : [];
+
+          const nextStudents: Array<Record<string, unknown>> = storedStudents.map((s) => ({
+            ...s,
+            areasLogros:
+              s.areasLogros && typeof s.areasLogros === 'object' && !Array.isArray(s.areasLogros)
+                ? { ...(s.areasLogros as Record<string, unknown>) }
+                : {},
+          }));
+
+          const byId = new Map<string, number>();
+          const byDni = new Map<string, number>();
+          const byCodigo = new Map<string, number>();
+          const byName = new Map<string, number>();
+
+          nextStudents.forEach((s, idx) => {
+            const sid = getSafeString(s.id, 80).trim();
+            if (sid) byId.set(sid, idx);
+            const sdni = normKey(s.dni);
+            if (sdni) byDni.set(sdni, idx);
+            const scod = normKey(s.codigoEstudiante);
+            if (scod) byCodigo.set(scod, idx);
+            const sname = normName(s.name ?? s.nombre ?? s.nombreCompleto);
+            if (sname) byName.set(sname, idx);
+          });
+
+          const backfillFields = [
+            'dni',
+            'codigoEstudiante',
+            'fechaNacimiento',
+            'edad',
+            'conQuienVive',
+            'viveCon',
+            'contacto',
+            'hermanos',
+            'lugarNacimiento',
+            'domicilio',
+            'tipoSeguro',
+            'discapacidad',
+          ] as const;
+
+          for (const patch of cleanIncoming) {
+            const pId = getSafeString(patch.id, 80).trim();
+            const pDni = normKey(patch.dni);
+            const pCod = normKey(patch.codigoEstudiante);
+            const pName = normName(patch.name);
+
+            let idx = pId && byId.has(pId) ? byId.get(pId)! : -1;
+            if (idx < 0 && pDni && byDni.has(pDni)) idx = byDni.get(pDni)!;
+            if (idx < 0 && pCod && byCodigo.has(pCod)) idx = byCodigo.get(pCod)!;
+            if (idx < 0 && pName && byName.has(pName)) idx = byName.get(pName)!;
+
+            if (idx < 0) {
+              const newIdx = nextStudents.length;
+              nextStudents.push(patch);
+              if (pId) byId.set(pId, newIdx);
+              if (pDni) byDni.set(pDni, newIdx);
+              if (pCod) byCodigo.set(pCod, newIdx);
+              if (pName) byName.set(pName, newIdx);
+              continue;
+            }
+
+            const target = nextStudents[idx];
+            for (const field of backfillFields) {
+              const existingVal = getSafeString(target[field], 200).trim();
+              const incomingVal = getSafeString(patch[field], 200).trim();
+              if (!existingVal && incomingVal) {
+                target[field] = incomingVal;
+              }
+            }
+
+            const targetAreas = target.areasLogros as Record<
+              string,
+              { nota?: string; descripcion?: string }
+            >;
+            const patchAreas = patch.areasLogros as Record<
+              string,
+              { nota?: string; descripcion?: string }
+            >;
+            for (const [areaName, incomingArea] of Object.entries(patchAreas)) {
+              const rawExisting = targetAreas[areaName];
+              const existingObj =
+                rawExisting && typeof rawExisting === 'object'
+                  ? rawExisting
+                  : typeof rawExisting === 'string'
+                  ? { nota: rawExisting, descripcion: '' }
+                  : { nota: '', descripcion: '' };
+              const nextNota =
+                getSafeString(incomingArea.nota, 4).trim().toUpperCase() ||
+                getSafeString(existingObj.nota, 4).trim().toUpperCase();
+              const nextDesc =
+                getSafeString(existingObj.descripcion, 2000).trim() ||
+                getSafeString(incomingArea.descripcion, 2000).trim();
+              if (nextNota || nextDesc) {
+                targetAreas[areaName] = { nota: nextNota, descripcion: nextDesc };
+              }
+            }
+          }
+
+          const existingCfg =
+            record.config && typeof record.config === 'object'
+              ? (record.config as Record<string, unknown>)
+              : {};
+          const nextRevision =
+            Math.max(Number(record.revision) || 0, Number(record.meta?.revision) || 0) + 1;
+          const nextMeta: ClassroomMetaStored = {
+            ...(record.meta || {}),
+            revision: nextRevision,
+            updatedAt: nowIso,
+            updatedByRole: 'ROL_ADMIN',
+            updatedByName: editorLabel,
+          };
+
+          const updatedRecord: StoredAulaRecord = {
+            ...record,
+            id: targetId,
+            config: {
+              ...existingCfg,
+              sede: getSafeString(existingCfg.sede, 80) || sede,
+              nivel: 'Secundaria',
+              anio: getSafeString(existingCfg.anio, 12) || anio,
+              grado: GRADO_LABEL_MAP[normalizeGradoKey(existingCfg.grado)] || gradoLabel,
+              seccion: getSafeString(existingCfg.seccion, 20) || seccion,
+              ...(turno ? { turno } : {}),
+              tutor: getSafeString(existingCfg.tutor, 120),
+              areasSeleccionadas:
+                Array.isArray(existingCfg.areasSeleccionadas) &&
+                existingCfg.areasSeleccionadas.length > 0
+                  ? existingCfg.areasSeleccionadas
+                  : DEFAULT_AREAS,
+            },
+            students: nextStudents,
+            updatedAt: nowIso,
+            revision: nextRevision,
+            lastEditedBy: editorLabel,
+            meta: nextMeta,
+          };
+
+          await redisCommand(['SET', key, JSON.stringify(updatedRecord)]);
+          const summary = buildSummaryFromRecord(updatedRecord);
+          indexById.set(targetId, summary);
+          currentIndex = Array.from(indexById.values());
+          updated++;
+          studentsProcessed += cleanIncoming.length;
+          results.push({ id: targetId, status: 'updated', studentCount: nextStudents.length });
+        } else {
+          const newRecord: StoredAulaRecord = {
+            id: targetId,
+            config: {
+              sede,
+              nivel: 'Secundaria',
+              anio,
+              grado: gradoLabel,
+              seccion,
+              ...(turno ? { turno } : {}),
+              tutor: '',
+              areasSeleccionadas: DEFAULT_AREAS,
+            },
+            students: cleanIncoming,
+            updatedAt: nowIso,
+            revision: 1,
+            lastEditedBy: editorLabel,
+            meta: {
+              revision: 1,
+              updatedAt: nowIso,
+              updatedByRole: 'ROL_ADMIN',
+              updatedByName: editorLabel,
+            },
+          };
+
+          await redisCommand(['SET', key, JSON.stringify(newRecord)]);
+          const summary = buildSummaryFromRecord(newRecord);
+          indexById.set(targetId, summary);
+          currentIndex = Array.from(indexById.values());
+          created++;
+          studentsProcessed += cleanIncoming.length;
+          results.push({ id: targetId, status: 'created', studentCount: cleanIncoming.length });
+        }
+      }
+
+      if (created > 0 || updated > 0) {
+        await writeIndex(Array.from(indexById.values()));
+      }
+
+      res.json({
+        ok: true,
+        created,
+        updated,
+        studentsProcessed,
+        backupsCreated,
+        results,
+      });
+    } catch (err) {
+      console.error(
+        'POST /api/siagie/import-classrooms error:',
+        err instanceof Error ? err.message : 'unknown'
+      );
+      res.status(500).json({
+        ok: false,
+        error: 'Error al cargar la nómina SIAGIE en Upstash Redis.',
+      });
+    }
+  });
+
   // Dry-run validation for Padron_Docentes_IEE_San_Ramon_2026.xlsx (memory-only, never reads public/)
   app.post('/api/docentes/validate', async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
