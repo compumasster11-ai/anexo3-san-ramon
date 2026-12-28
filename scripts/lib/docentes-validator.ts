@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import {
+  DEFAULT_BEHAVIOR_SCALE,
   buildBehaviorPolicy,
   type BehaviorPolicyConfig,
   type BehaviorScaleId,
@@ -1104,6 +1105,7 @@ export interface ValidateDocentesOptions {
   redactedColumns?: string[];
   redisState?: RedisComparisonInput | null;
   escalaConfirmada?: BehaviorScaleId | null;
+  escalaExplicitlyConfirmed?: boolean;
 }
 
 export function validateDocentesRows(
@@ -1579,7 +1581,10 @@ export function validateDocentesRows(
     },
     exceptions,
     redisComparison,
-    comportamientoPolicy: buildBehaviorPolicy(options.escalaConfirmada ?? null),
+    comportamientoPolicy: buildBehaviorPolicy(
+      options.escalaConfirmada === undefined ? DEFAULT_BEHAVIOR_SCALE : options.escalaConfirmada,
+      { explicitlyConfirmed: options.escalaExplicitlyConfirmed },
+    ),
     sanitizedRecords,
   };
 }
@@ -1692,10 +1697,12 @@ export function renderValidationReportMarkdown(
     `- **Candado obligatorio:** toda calificación \`< ${cp.sustentoObligatorioSiMenorQue}\` exige descripción cualitativa obligatoria al guardar.`,
   );
   lines.push(
-    `- **\`escala_confirmada\`:** ${cp.escalaConfirmada ? `\`${cp.escalaConfirmada}\` (confirmada)` : '`null` (pendiente de desempate por Dirección)'}.`,
+    `- **\`escala_confirmada\`:** ${cp.escalaConfirmada ? `\`${cp.escalaConfirmada}\` (${cp.estadoDesempate === 'CONFIRMADA' ? 'confirmada' : 'provisional sin desempate explícito'})` : '`null` (pendiente de desempate por Dirección)'}.`,
   );
+  lines.push(`- **Estado del desempate:** \`${cp.estadoDesempate}\`.`);
+  lines.push(`- **Nota de auditoría:** ${cp.notaAuditoriaDesempate}`);
   lines.push(
-    `- **Respuesta registrada de Dirección:** "${cp.respuestaDireccion}" (pendiente de desempate entre **Escala A** \`12-13 Regular / 00-11 Deficiente\` y **Escala B** \`11-13 Regular / 00-10 Deficiente\`; única discrepancia en nota \`${cp.discrepanciaNota}\`).`,
+    `- **Respuesta registrada de Dirección:** "${cp.respuestaDireccion}" (discrepancia únicamente en nota \`${cp.discrepanciaNota}\`: **Escala A** \`12-13 Regular / 00-11 Deficiente\` vs. **Escala B** \`11-13 Regular / 00-10 Deficiente\`).`,
   );
   lines.push(
     `- **Compatibilidad del candado \`< ${cp.sustentoObligatorioSiMenorQue}\`:** consistente bajo ambas escalas (0–13 = Regular/Deficiente).`,

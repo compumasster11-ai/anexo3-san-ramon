@@ -8,6 +8,7 @@ import {
   type RedisComparisonInput,
 } from './lib/docentes-validator.ts';
 import {
+  DEFAULT_BEHAVIOR_SCALE,
   parseBehaviorScaleFlag,
   type BehaviorScaleId,
 } from '../src/lib/comportamiento.ts';
@@ -24,6 +25,7 @@ interface CliArgs {
   anio: string;
   sheet?: string;
   escalaConfirmada: BehaviorScaleId | null;
+  escalaExplicitlyConfirmed: boolean;
   apply: boolean;
   allowWarnings: boolean;
 }
@@ -35,6 +37,16 @@ function assertNotInPublic(targetPath: string, label: string): string {
     throw new Error(
       `Seguridad: ${label} no puede estar dentro de public/ (${resolved}). Usa una ruta privada fuera de public/.`,
     );
+  }
+  if (fs.existsSync(resolved)) {
+    const realTarget = fs.realpathSync(resolved);
+    const realPublic = fs.existsSync(PUBLIC_DIR) ? fs.realpathSync(PUBLIC_DIR) : PUBLIC_DIR;
+    const realPrefix = realPublic.endsWith(path.sep) ? realPublic : realPublic + path.sep;
+    if (realTarget === realPublic || realTarget.startsWith(realPrefix)) {
+      throw new Error(
+        `Seguridad: ${label} resuelve a una ruta dentro de public/. Usa una ruta privada fuera de public/.`,
+      );
+    }
   }
   return resolved;
 }
@@ -50,10 +62,13 @@ function parseCliArgs(argv: string[]): CliArgs {
   const envScaleParsed = parseBehaviorScaleFlag(process.env.COMPORTAMIENTO_ESCALA_CONFIRMADA);
   if (!envScaleParsed.valid) {
     throw new Error(
-      'COMPORTAMIENTO_ESCALA_CONFIRMADA inválido. Usa ESCALA_A, ESCALA_B o déjalo vacío (pendiente).',
+      'COMPORTAMIENTO_ESCALA_CONFIRMADA inválido. Usa ESCALA_A, ESCALA_B o déjalo vacío.',
     );
   }
-  let escalaConfirmada: BehaviorScaleId | null = envScaleParsed.value;
+  let escalaConfirmada: BehaviorScaleId | null = envScaleParsed.explicit
+    ? envScaleParsed.value
+    : DEFAULT_BEHAVIOR_SCALE;
+  let escalaExplicitlyConfirmed = Boolean(envScaleParsed.explicit && envScaleParsed.value);
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -72,7 +87,8 @@ function parseCliArgs(argv: string[]): CliArgs {
           'Valor inválido en --escala-comportamiento. Usa ESCALA_A, ESCALA_B o pendiente.',
         );
       }
-      escalaConfirmada = parsedScale.value;
+      escalaConfirmada = parsedScale.explicit ? parsedScale.value : DEFAULT_BEHAVIOR_SCALE;
+      escalaExplicitlyConfirmed = Boolean(parsedScale.explicit && parsedScale.value);
     } else if (arg === '--apply') {
       apply = true;
     } else if (arg === '--dry-run') {
@@ -89,7 +105,7 @@ function parseCliArgs(argv: string[]): CliArgs {
           '  --out-dir <dir>                  Carpeta privada de salida (por defecto: .docentes-out)',
           '  --anio <YYYY>                    Año escolar (por defecto: 2026)',
           '  --sheet <nombre>                 Hoja específica del archivo Excel',
-          '  --escala-comportamiento <valor>  ESCALA_A (12-13/00-11), ESCALA_B (11-13/00-10) o pendiente',
+          '  --escala-comportamiento <valor>  ESCALA_A (12-13/00-11), ESCALA_B (11-13/00-10, por defecto provisional) o pendiente',
           '  --dry-run                        Solo validar y generar reporte (por defecto)',
           '  --apply                          Guardar padrón sanitizado (sin claves) en Upstash Redis con respaldo previo de 30 días',
           '  --allow-warnings                 Permite --apply cuando existen advertencias (nunca con errores críticos)',
@@ -103,7 +119,16 @@ function parseCliArgs(argv: string[]): CliArgs {
     throw new Error('Debes indicar --padron <ruta-privada.xlsx|.csv|.tsv>.');
   }
 
-  return { padronPath, outDir, anio, sheet, escalaConfirmada, apply, allowWarnings };
+  return {
+    padronPath,
+    outDir,
+    anio,
+    sheet,
+    escalaConfirmada,
+    escalaExplicitlyConfirmed,
+    apply,
+    allowWarnings,
+  };
 }
 
 function getRedisEnv(): { url: string; token: string } | null {
@@ -216,6 +241,7 @@ async function main(): Promise<void> {
     redactedColumns: parsed.redactedColumns,
     redisState,
     escalaConfirmada: args.escalaConfirmada,
+    escalaExplicitlyConfirmed: args.escalaExplicitlyConfirmed,
   });
 
   fs.mkdirSync(resolvedOutDir, { recursive: true });
@@ -237,7 +263,7 @@ async function main(): Promise<void> {
     `- Duplicados: ${report.duplicates.length} | Celdas vacías: ${report.emptyCells.length} | Desajustes de sección: ${report.sectionMismatches.length} | Candado de área: ${report.areaLockIssues.length}`,
   );
   console.log(
-    `- Comportamiento (< ${report.comportamientoPolicy.sustentoObligatorioSiMenorQue} obligatorio): escala_confirmada=${report.comportamientoPolicy.escalaConfirmada ?? 'null (pendiente de desempate)'}`,
+    `- Comportamiento (< ${report.comportamientoPolicy.sustentoObligatorioSiMenorQue} obligatorio): escala_confirmada=${report.comportamientoPolicy.escalaConfirmada ?? 'null'} [${report.comportamientoPolicy.estadoDesempate}]`,
   );
   if (report.redactedColumns.length > 0) {
     console.log(

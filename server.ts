@@ -12,6 +12,7 @@ import {
   type RedisComparisonInput,
 } from './scripts/lib/docentes-validator.ts';
 import {
+  DEFAULT_BEHAVIOR_SCALE,
   buildBehaviorPolicy,
   parseBehaviorScaleFlag,
   validateStudentsConductaLock,
@@ -26,10 +27,18 @@ const REDIS_URL = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+
 const REDIS_TOKEN = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
 const CRON_SECRET = (process.env.CRON_SECRET || '').trim();
 const PARSED_BEHAVIOR_SCALE = parseBehaviorScaleFlag(process.env.COMPORTAMIENTO_ESCALA_CONFIRMADA);
-const CONFIGURED_BEHAVIOR_SCALE: BehaviorScaleId | null = PARSED_BEHAVIOR_SCALE.valid
-  ? PARSED_BEHAVIOR_SCALE.value
-  : null;
-const BEHAVIOR_POLICY = buildBehaviorPolicy(CONFIGURED_BEHAVIOR_SCALE);
+const CONFIGURED_BEHAVIOR_SCALE: BehaviorScaleId | null =
+  PARSED_BEHAVIOR_SCALE.valid && PARSED_BEHAVIOR_SCALE.explicit
+    ? PARSED_BEHAVIOR_SCALE.value
+    : DEFAULT_BEHAVIOR_SCALE;
+const BEHAVIOR_SCALE_EXPLICIT = Boolean(
+  PARSED_BEHAVIOR_SCALE.valid &&
+    PARSED_BEHAVIOR_SCALE.explicit &&
+    PARSED_BEHAVIOR_SCALE.value,
+);
+const BEHAVIOR_POLICY = buildBehaviorPolicy(CONFIGURED_BEHAVIOR_SCALE, {
+  explicitlyConfirmed: BEHAVIOR_SCALE_EXPLICIT,
+});
 
 const INDEX_KEY = 'sanramon:aulas:index';
 const KEEPALIVE_KEY = 'sanramon:keepalive:last';
@@ -2306,6 +2315,7 @@ async function startServer(): Promise<void> {
       }
 
       let requestedScale: BehaviorScaleId | null = CONFIGURED_BEHAVIOR_SCALE;
+      let requestedScaleExplicit = BEHAVIOR_SCALE_EXPLICIT;
       if (body.escalaConfirmada !== undefined) {
         const parsedScale = parseBehaviorScaleFlag(body.escalaConfirmada);
         if (!parsedScale.valid) {
@@ -2315,7 +2325,8 @@ async function startServer(): Promise<void> {
           });
           return;
         }
-        requestedScale = parsedScale.value;
+        requestedScale = parsedScale.explicit ? parsedScale.value : DEFAULT_BEHAVIOR_SCALE;
+        requestedScaleExplicit = Boolean(parsedScale.explicit && parsedScale.value);
       }
 
       const report = validateDocentesRows(rowsToValidate, {
@@ -2325,6 +2336,7 @@ async function startServer(): Promise<void> {
         redactedColumns,
         redisState,
         escalaConfirmada: requestedScale,
+        escalaExplicitlyConfirmed: requestedScaleExplicit,
       });
 
       res.status(200).json({

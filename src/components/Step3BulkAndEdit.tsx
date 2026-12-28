@@ -1648,13 +1648,14 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                           </div>
                         )}
                       </div>
-                      {band.needsScaleTieBreak && (
+                      {(band.needsScaleTieBreak ||
+                        (behaviorPolicy.estadoDesempate === 'PROVISIONAL_SIN_DESEMPATE_DIRECCION' &&
+                          band.score !== null &&
+                          band.score >= 11 &&
+                          band.score < 12)) && (
                         <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                          <strong>Nota 11 pendiente de desempate:</strong> Dirección respondió «
-                          {behaviorPolicy.respuestaDireccion}» (Escala A: 12–13 Regular / 00–11
-                          Deficiente vs. Escala B: 11–13 Regular / 00–10 Deficiente). El candado de
-                          descripción cualitativa (&lt; {behaviorPolicy.sustentoObligatorioSiMenorQue})
-                          sigue activo en ambos casos.
+                          <strong>Nota de auditoría (nota 11):</strong>{' '}
+                          {behaviorPolicy.notaAuditoriaDesempate}
                         </div>
                       )}
                       <div>

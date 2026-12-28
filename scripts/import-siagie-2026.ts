@@ -630,13 +630,35 @@ function parseCliArgs(argv: string[]) {
     }
   }
 
-  const resolvedOut = path.resolve(outDir);
-  const publicDir = path.resolve('public');
-  if (resolvedOut === publicDir || resolvedOut.startsWith(publicDir + path.sep)) {
-    throw new Error('Por seguridad y privacidad de datos estudiantiles, --out-dir no puede estar dentro de public/.');
-  }
+  const publicDir = path.resolve(process.cwd(), 'public');
+  const assertNotInPublic = (targetPath: string, label: string): string => {
+    const resolved = path.resolve(process.cwd(), targetPath);
+    const prefix = publicDir.endsWith(path.sep) ? publicDir : publicDir + path.sep;
+    if (resolved === publicDir || resolved.startsWith(prefix)) {
+      throw new Error(
+        `Por seguridad y privacidad de datos estudiantiles, ${label} no puede estar dentro de public/.`,
+      );
+    }
+    if (fs.existsSync(resolved)) {
+      const realTarget = fs.realpathSync(resolved);
+      const realPublic = fs.existsSync(publicDir) ? fs.realpathSync(publicDir) : publicDir;
+      const realPrefix = realPublic.endsWith(path.sep) ? realPublic : realPublic + path.sep;
+      if (realTarget === realPublic || realTarget.startsWith(realPrefix)) {
+        throw new Error(
+          `Por seguridad y privacidad de datos estudiantiles, ${label} resuelve dentro de public/.`,
+        );
+      }
+    }
+    return resolved;
+  };
 
-  return { padron, consolidados, outDir: resolvedOut, agg, anio, apply };
+  const resolvedOut = assertNotInPublic(outDir, '--out-dir');
+  const resolvedPadron = padron ? assertNotInPublic(padron, '--padron') : '';
+  const resolvedConsolidados = consolidados.map((file, idx) =>
+    assertNotInPublic(file, `--consolidados[${idx}]`),
+  );
+
+  return { padron: resolvedPadron, consolidados: resolvedConsolidados, outDir: resolvedOut, agg, anio, apply };
 }
 
 async function upstashCommand(url: string, token: string, cmd: unknown[]): Promise<unknown> {

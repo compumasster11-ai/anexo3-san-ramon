@@ -7,19 +7,33 @@ coverage/
 .env*
 !.env.example
 
-# Archivos privados / adjuntos con datos de estudiantes
+# Archivos privados / adjuntos con datos de estudiantes y personal
 public/assets/aistudio/
 *.pdf
 *.xlsx
 *.xls
 *.xlsm
+*.csv
+*.tsv
+*padron*.json
+*auxiliares*.json
+*criterios_comportamiento*.json
+*consolidado*.json
+*dry-run*.json
+docentes-validation-report.*
+anexo3-consolidado-dry-run.*
 tmp/
 temp/
+private/
 imports/
 exports/
+reports/
+reportes/
+backups/
 data/private/
 siagie-private/
 .siagie-out/
 .docentes-out/
+.anexo3-out/
 !templates/*.pdf
 !public/templates/*.pdf

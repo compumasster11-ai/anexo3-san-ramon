@@ -1,6 +1,10 @@
 import type { NivelLogro } from '../types';
 
 export type BehaviorScaleId = 'ESCALA_A' | 'ESCALA_B';
+export type BehaviorTieBreakStatus =
+  | 'PROVISIONAL_SIN_DESEMPATE_DIRECCION'
+  | 'PENDIENTE_DIRECCION'
+  | 'CONFIRMADA';
 
 export interface BehaviorScaleBand {
   min: number;
@@ -17,8 +21,9 @@ export interface BehaviorPolicyConfig {
   sustentoObligatorioSiMenorQue: number;
   baseEvaluacion: string;
   escalaConfirmada: BehaviorScaleId | null;
-  estadoDesempate: 'PENDIENTE_DIRECCION' | 'CONFIRMADA';
+  estadoDesempate: BehaviorTieBreakStatus;
   respuestaDireccion: string;
+  notaAuditoriaDesempate: string;
   discrepanciaNota: number;
   escalas: Record<BehaviorScaleId, BehaviorScaleBand[]>;
 }
@@ -26,9 +31,19 @@ export interface BehaviorPolicyConfig {
 export const BEHAVIOR_LOCK_THRESHOLD = 14;
 export const BEHAVIOR_MIN_SCORE = 0;
 export const BEHAVIOR_MAX_SCORE = 20;
+export const DEFAULT_BEHAVIOR_SCALE: BehaviorScaleId = 'ESCALA_B';
 
 export const DIRECCION_RESPUESTA_TEXTO =
   'como en el documento que te envié';
+
+export const AUDITORIA_DESEMPATE_PROVISIONAL =
+  'Nota de auditoría: se parametriza ESCALA_B (11-13 Regular / 00-10 Deficiente) ante falta de desempate explícito de Dirección ("como en el documento que te envié"). Escala A (12-13 Regular / 00-11 Deficiente) permanece configurable sin afectar el candado obligatorio < 14.';
+
+export const AUDITORIA_DESEMPATE_PENDIENTE =
+  'Nota de auditoría: escala_confirmada en null por falta de desempate explícito de Dirección ("como en el documento que te envié") entre Escala A (12-13/00-11) y Escala B (11-13/00-10). El candado obligatorio < 14 permanece activo.';
+
+export const AUDITORIA_DESEMPATE_CONFIRMADA =
+  'Escala confirmada explícitamente mediante configuración institucional. El candado obligatorio < 14 permanece activo.';
 
 export const BEHAVIOR_SCALES: Record<BehaviorScaleId, BehaviorScaleBand[]> = {
   // Tabla de criterios para auxiliares: 12-13 Regular, 00-11 Deficiente
@@ -49,31 +64,48 @@ export const BEHAVIOR_SCALES: Record<BehaviorScaleId, BehaviorScaleBand[]> = {
 
 export function parseBehaviorScaleFlag(raw: unknown): {
   value: BehaviorScaleId | null;
+  explicit: boolean;
   valid: boolean;
 } {
   if (raw === null || raw === undefined) {
-    return { value: null, valid: true };
+    return { value: null, explicit: false, valid: true };
   }
   const norm = String(raw)
     .trim()
     .toUpperCase()
     .replace(/\s+/g, '_')
     .replace(/-/g, '_');
-  if (!norm || norm === 'NULL' || norm === 'PENDIENTE' || norm === 'NONE') {
-    return { value: null, valid: true };
+  if (!norm) {
+    return { value: null, explicit: false, valid: true };
+  }
+  if (norm === 'NULL' || norm === 'PENDIENTE' || norm === 'NONE') {
+    return { value: null, explicit: true, valid: true };
   }
   if (norm === 'ESCALA_A' || norm === 'A') {
-    return { value: 'ESCALA_A', valid: true };
+    return { value: 'ESCALA_A', explicit: true, valid: true };
   }
   if (norm === 'ESCALA_B' || norm === 'B') {
-    return { value: 'ESCALA_B', valid: true };
+    return { value: 'ESCALA_B', explicit: true, valid: true };
   }
-  return { value: null, valid: false };
+  return { value: null, explicit: false, valid: false };
 }
 
 export function buildBehaviorPolicy(
-  escalaConfirmada: BehaviorScaleId | null = null,
+  escalaConfirmada: BehaviorScaleId | null = DEFAULT_BEHAVIOR_SCALE,
+  options?: { explicitlyConfirmed?: boolean },
 ): BehaviorPolicyConfig {
+  const explicitlyConfirmed = Boolean(options?.explicitlyConfirmed && escalaConfirmada);
+  const estadoDesempate: BehaviorTieBreakStatus = !escalaConfirmada
+    ? 'PENDIENTE_DIRECCION'
+    : explicitlyConfirmed
+    ? 'CONFIRMADA'
+    : 'PROVISIONAL_SIN_DESEMPATE_DIRECCION';
+  const notaAuditoriaDesempate = !escalaConfirmada
+    ? AUDITORIA_DESEMPATE_PENDIENTE
+    : explicitlyConfirmed
+    ? AUDITORIA_DESEMPATE_CONFIRMADA
+    : AUDITORIA_DESEMPATE_PROVISIONAL;
+
   return {
     periodo: 'IV bimestre 2026',
     fuente: 'Criterios_Comportamiento.pdf',
@@ -82,14 +114,18 @@ export function buildBehaviorPolicy(
     sustentoObligatorioSiMenorQue: BEHAVIOR_LOCK_THRESHOLD,
     baseEvaluacion: 'solo hechos observables y registrados en el bimestre',
     escalaConfirmada,
-    estadoDesempate: escalaConfirmada ? 'CONFIRMADA' : 'PENDIENTE_DIRECCION',
+    estadoDesempate,
     respuestaDireccion: DIRECCION_RESPUESTA_TEXTO,
+    notaAuditoriaDesempate,
     discrepanciaNota: 11,
     escalas: BEHAVIOR_SCALES,
   };
 }
 
-export const DEFAULT_BEHAVIOR_POLICY: BehaviorPolicyConfig = buildBehaviorPolicy(null);
+export const DEFAULT_BEHAVIOR_POLICY: BehaviorPolicyConfig = buildBehaviorPolicy(
+  DEFAULT_BEHAVIOR_SCALE,
+  { explicitlyConfirmed: false },
+);
 
 export function parseConductaScore(raw: unknown): {
   empty: boolean;
@@ -107,7 +143,7 @@ export function parseConductaScore(raw: unknown): {
 
 export function evaluateConductaBand(
   rawScore: unknown,
-  escalaConfirmada: BehaviorScaleId | null,
+  escalaConfirmada: BehaviorScaleId | null = DEFAULT_BEHAVIOR_SCALE,
 ): {
   score: number | null;
   condicion: 'Muy Bueno' | 'Bueno' | 'Regular' | 'Deficiente' | 'Pendiente de desempate' | null;
@@ -205,7 +241,7 @@ export interface ConductaValidationResult {
 
 export function validateStudentsConductaLock(
   students: Array<Record<string, unknown>>,
-  escalaConfirmada: BehaviorScaleId | null = null,
+  escalaConfirmada: BehaviorScaleId | null = DEFAULT_BEHAVIOR_SCALE,
   threshold = BEHAVIOR_LOCK_THRESHOLD,
 ): ConductaValidationResult {
   const violations: ConductaValidationViolation[] = [];

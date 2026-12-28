@@ -1,23 +1,22 @@
 # Acta de Cierre de Validación — Anexo N.° 3 (I.E.E. "San Ramón", 2026)
 
 - **Periodo evaluado:** IV bimestre 2026
-- **Estado de ejecución:** Validación parametrizada (`--dry-run` por defecto). **No se ejecutó `--apply`** ni se modificaron datos en Upstash Redis, notas del Bloque IV, respaldos previos ni semáforo de avance.
-- **Seguridad y rutas:** No se expusieron credenciales, códigos de acceso ni rutas privadas en código, respuestas ni carpetas públicas.
+- **Estado de ejecución:** Consolidado CLI preparado en modo **`--dry-run` por defecto** (`npm run anexo3:dry-run`). **No se ejecutó `--apply`** ni se modificaron datos en Upstash Redis, notas del Bloque IV, respaldos previos ni semáforo de avance.
+- **Seguridad y rutas:** No se expusieron credenciales, códigos de acceso ni rutas privadas en código, logs ni `public/`. Los scripts `scripts/import-siagie-2026.ts`, `scripts/validate-docentes-2026.ts` y `scripts/sync-anexo3-2026.ts` rechazan cualquier ruta de entrada o salida ubicada dentro de `public/` (incluidos enlaces simbólicos).
 
 ## 1. Política de comportamiento parametrizada (`escala_confirmada`)
 
 - **Fuente:** `Criterios_Comportamiento.pdf` (solo hechos observables y registrados en el bimestre; escala vigesimal `0–20`).
+- **Interfaz de conducta:** selector manual **Equivalencia (AD/A/B/C)** retirado del bloque VI; el cálculo interno permanece desacoplado de la vista.
 - **Candado obligatorio activo (`< 14`):** toda calificación de conducta menor que `14` (`0–13`) exige **descripción cualitativa obligatoria** como bloqueo estricto al guardar tanto en el servidor (`PUT /api/aulas/:id`, `PATCH /api/aulas/:id/bloque` para bloque `V_VI`) como en la interfaz de usuario.
-- **Estado de `escala_confirmada`:** `null` (**pendiente de desempate**; parametrizado mediante variable de entorno opcional `COMPORTAMIENTO_ESCALA_CONFIRMADA` y bandera `--escala-comportamiento` en el validador).
-- **Respuesta literal de Dirección:** `"como en el documento que te envié"`
-- **Motivo del pendiente de desempate:** el documento presenta dos rangos distintos únicamente para la nota **`11`**:
+- **`escala_confirmada` parametrizada por defecto:** **`ESCALA_B`** (`11–13` Regular / `00–10` Deficiente), configurable vía `COMPORTAMIENTO_ESCALA_CONFIRMADA` o `--escala-comportamiento` (`ESCALA_A`, `ESCALA_B` o `pendiente`).
+- **Estado del desempate:** `PROVISIONAL_SIN_DESEMPATE_DIRECCION`
+- **Nota de auditoría:** ante la falta de desempate explícito de Dirección —cuya respuesta literal fue `"como en el documento que te envié"`—, se parametriza **`ESCALA_B`** (`11–13` Regular / `00–10` Deficiente) de forma provisional y auditable; **Escala A** (`12–13` Regular / `00–11` Deficiente) permanece seleccionable por configuración sin alterar el candado `< 14`.
 
 | Escala | Muy Bueno | Bueno | Regular | Deficiente | Origen en el PDF |
 | --- | --- | --- | --- | --- | --- |
-| **Escala A** | `18–20` | `14–17` | `12–13` | `00–11` | Tabla de criterios para auxiliares |
-| **Escala B** | `18–20` | `14–17` | `11–13` | `00–10` | Cuadro superior y referencia rápida |
-
-- **Impacto sobre el candado `< 14`:** ninguno. Bajo **Escala A** y **Escala B**, toda nota de `0` a `13` pertenece a *Deficiente* o *Regular*, por lo que la exigencia de descripción cualitativa obligatoria se mantiene intacta en ambos escenarios.
+| **Escala A** (configurable) | `18–20` | `14–17` | `12–13` | `00–11` | Tabla de criterios para auxiliares |
+| **Escala B** (parametrizada por defecto) | `18–20` | `14–17` | `11–13` | `00–10` | Cuadro superior y referencia rápida |
 
 ## 2. Cruce consolidado validado (sin cambios)
 
@@ -36,9 +35,10 @@
 2. **Nombre truncado:**
    - `GUEVARA BECERRA DE CORONADO, SANDRA MARIBE`
 
-## 4. Próximos pasos antes de ejecutar `--apply`
+## 4. Comando CLI consolidado (`--dry-run` por defecto)
 
-1. Confirmación formal de Dirección para desempatar **`ESCALA_A`** (`12–13 / 00–11`) vs. **`ESCALA_B`** (`11–13 / 00–10`) y fijar `COMPORTAMIENTO_ESCALA_CONFIRMADA` (o `--escala-comportamiento`).
-2. Configurar las variables de entorno privadas de Upstash Redis (`UPSTASH_REDIS_REST_URL` y `UPSTASH_REDIS_REST_TOKEN`) en el entorno de ejecución seguro (local o Render), nunca en el repositorio ni en `public/`.
-3. Confirmar si se desean unificar los 3 pares de grafía y completar el nombre truncado (no bloqueantes).
-4. Mantener excluidos de GitHub/Render cualquier archivo adjunto temporal de datos de personal o estudiantes.
+```bash
+npm run anexo3:dry-run -- --docentes <ruta-privada.json> --auxiliares <ruta-privada.json> --criterios <ruta-privada.json>
+```
+
+*(Para aplicar en el entorno real cuando existan `UPSTASH_REDIS_REST_URL` y `UPSTASH_REDIS_REST_TOKEN`, añadir explícitamente `--apply`; crea respaldo de 30 días sin tocar Bloque IV, respaldos previos, claves ni semáforo.)*
