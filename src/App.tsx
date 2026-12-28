@@ -251,16 +251,23 @@ export default function App() {
           updatedAt: data.updatedAt || normalized.updatedAt,
         });
       } else {
+        setClassroom((prev) => ({
+          ...prev,
+          id: slugifyClassroomId(active.config),
+          students: [],
+          revision: undefined,
+          meta: undefined,
+          lastEditedBy: undefined,
+          hasEditPin: false,
+        }));
+        setIsDirty(false);
         setNominaMeta({
           loading: false,
           found: false,
           source: 'empty',
           message:
-            'No existe una clave guardada para esta aula en Redis. Usa el archivo del Paso 1 o pide a Admin / PIP cargar la nómina SIAGIE.',
+            'No existe nómina registrada en Upstash Redis para esta sección. Pide a Admin / PIP cargar el padrón SIAGIE.',
         });
-        if (!active.students.length) {
-          setClassroom((prev) => ({ ...prev, students: [] }));
-        }
       }
     } catch {
       setNominaMeta({

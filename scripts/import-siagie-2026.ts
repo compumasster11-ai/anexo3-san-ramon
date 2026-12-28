@@ -606,6 +606,7 @@ function parseCliArgs(argv: string[]) {
   let agg: AggregationMode = 'mode';
   let anio = '2026';
   let apply = false;
+  let createMissing = false;
 
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -623,6 +624,8 @@ function parseCliArgs(argv: string[]) {
       agg = argv[++i] as AggregationMode;
     } else if (a === '--anio' && argv[i + 1]) {
       anio = argv[++i];
+    } else if (a === '--create-missing') {
+      createMissing = true;
     } else if (a === '--apply') {
       apply = true;
     } else if (a === '--dry-run') {
@@ -658,7 +661,15 @@ function parseCliArgs(argv: string[]) {
     assertNotInPublic(file, `--consolidados[${idx}]`),
   );
 
-  return { padron: resolvedPadron, consolidados: resolvedConsolidados, outDir: resolvedOut, agg, anio, apply };
+  return {
+    padron: resolvedPadron,
+    consolidados: resolvedConsolidados,
+    outDir: resolvedOut,
+    agg,
+    anio,
+    apply,
+    createMissing,
+  };
 }
 
 async function upstashCommand(url: string, token: string, cmd: unknown[]): Promise<unknown> {
@@ -938,11 +949,186 @@ async function run() {
   const backupMap: Record<string, unknown> = {};
   const timestamp = Date.now();
   let updatedCount = 0;
+  let createdCount = 0;
+
+  const inferSedeFromGradoSeccion = (grado: string, seccion: string): string => {
+    const sec = (seccion || '').trim().toUpperCase();
+    const g = (grado || '').toUpperCase();
+    if (g === 'PRIMERO' && ['Q', 'R', 'S', 'T', 'U'].includes(sec)) {
+      return 'Turno Tarde Chontapaccha';
+    }
+    if (
+      (g === 'PRIMERO' && sec >= 'A' && sec <= 'I') ||
+      (g === 'SEGUNDO' && sec >= 'A' && sec <= 'I') ||
+      (g === 'TERCERO' && sec >= 'A' && sec <= 'G') ||
+      (g === 'CUARTO' && sec >= 'A' && sec <= 'I') ||
+      (g === 'QUINTO' && sec >= 'A' && sec <= 'J')
+    ) {
+      return 'Sede La Recoleta';
+    }
+    return 'Sede Chontapaccha';
+  };
+
+  const canonicalAulaId = (sede: string, anio: string, gradoLabel: string, seccion: string): string => {
+    const clean = (s: string) =>
+      s
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+    return `${clean(sede)}_${clean(anio)}_${clean(gradoLabel)}_${clean(seccion || 'a')}`
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 76);
+  };
+
+  const rawIndex = await upstashCommand(redisUrl, redisToken, ['GET', 'sanramon:aulas:index']);
+  let aulaIndex: Array<Record<string, unknown>> = [];
+  if (typeof rawIndex === 'string' && rawIndex) {
+    try {
+      const parsedIdx = JSON.parse(rawIndex);
+      if (Array.isArray(parsedIdx)) aulaIndex = parsedIdx;
+    } catch {
+      aulaIndex = [];
+    }
+  }
+  const indexBackedUp = { done: false };
+  const backupIndexOnce = async () => {
+    if (indexBackedUp.done) return;
+    if (typeof rawIndex === 'string' && rawIndex) {
+      await upstashCommand(redisUrl, redisToken, [
+        'SET',
+        `sanramon:backup:${timestamp}:aulas-index`,
+        rawIndex,
+        'EX',
+        60 * 60 * 24 * 30,
+      ]);
+    }
+    indexBackedUp.done = true;
+  };
 
   for (const room of classrooms) {
-    const key = `sanramon:aula:${room.id}`;
-    const existingRaw = await upstashCommand(redisUrl, redisToken, ['GET', key]);
+    const inferredSede = inferSedeFromGradoSeccion(room.grado, room.seccion);
+    const preferredId = canonicalAulaId(inferredSede, opts.anio, room.gradoLabel, room.seccion);
+    const indexMatch = aulaIndex.find(
+      (item) =>
+        String(item.anio || '') === opts.anio &&
+        String(item.grado || '').toLowerCase() === room.gradoLabel.toLowerCase() &&
+        String(item.seccion || '').toUpperCase() === room.seccion.toUpperCase() &&
+        String(item.sede || '').toLowerCase() === inferredSede.toLowerCase(),
+    );
+    const resolvedId = String(indexMatch?.id || preferredId);
+    const preferredKey = `sanramon:aula:${resolvedId}`;
+    let targetKey = preferredKey;
+    let existingRaw = await upstashCommand(redisUrl, redisToken, ['GET', preferredKey]);
     if (typeof existingRaw !== 'string' || !existingRaw) {
+      const legacyKey = `sanramon:aula:${room.id}`;
+      const legacyRaw = await upstashCommand(redisUrl, redisToken, ['GET', legacyKey]);
+      if (typeof legacyRaw === 'string' && legacyRaw) {
+        existingRaw = legacyRaw;
+        targetKey = legacyKey;
+      }
+    }
+
+    if (typeof existingRaw !== 'string' || !existingRaw) {
+      if (!opts.createMissing) {
+        continue;
+      }
+      await backupIndexOnce();
+      const nowIso = new Date().toISOString();
+      const newStudents = room.students.map((st, idx) => ({
+        id: `siagie_${resolvedId}_${st.dni || st.codigoEstudiante || idx + 1}`,
+        name: st.nombres,
+        dni: st.dni || '',
+        codigoEstudiante: st.codigoEstudiante || '',
+        edad: '',
+        hermanos: '',
+        contacto: '',
+        viveCon: '',
+        viveConObs: '',
+        participacionFamilia: 'Ocasionalmente',
+        participacionObs: '',
+        comunicacionFamilia: 'Ocasionalmente',
+        comunicacionObs: '',
+        situacionAfecta: 'No ha sido afectado',
+        situacionAfectaObs: '',
+        apoyoFamilia: 'Ocasionalmente',
+        apoyoFamiliaObs: '',
+        fortalezas: '',
+        debilidades: '',
+        relacionCompaneros: '',
+        comprensionLectora: 'En proceso',
+        areasLogros: st.areasLogros || {},
+        asisteRegularmente: 'Siempre',
+        asisteObs: '',
+        llegaPuntualmente: 'Siempre',
+        puntualObs: '',
+        justificaFaltas: 'Siempre',
+        justificaObs: '',
+        conductaNota: '',
+        conductaPuntaje: '',
+        conductaDescripcion: '',
+        barreraEducativa: '',
+        apoyoRequerido: '',
+        recomendaciones: '',
+      }));
+      const newRecord = {
+        id: resolvedId,
+        config: {
+          sede: inferredSede,
+          nivel: 'Secundaria',
+          anio: opts.anio,
+          grado: room.gradoLabel,
+          seccion: room.seccion,
+          tutor: '',
+          areasSeleccionadas: [
+            'Comunicación',
+            'Matemática',
+            'Personal Social',
+            'Ciencia y Tecnología',
+            'Inglés como lengua extranjera',
+            'Arte y Cultura',
+            'Educación Física',
+            'Otras',
+          ],
+        },
+        students: newStudents,
+        updatedAt: nowIso,
+        revision: 1,
+        lastEditedBy: 'SIAGIE-2026-CLI',
+        meta: {
+          revision: 1,
+          updatedAt: nowIso,
+          updatedByRole: 'ROL_ADMIN',
+          updatedByName: 'SIAGIE-2026-CLI',
+          tutorValidado: false,
+          tutorValidadoPor: '',
+          tutorValidadoAt: '',
+          bloqueosPorRol: {},
+        },
+      };
+      await upstashCommand(redisUrl, redisToken, ['SET', targetKey, JSON.stringify(newRecord)]);
+      aulaIndex = [
+        {
+          id: resolvedId,
+          sede: inferredSede,
+          nivel: 'Secundaria',
+          grado: room.gradoLabel,
+          seccion: room.seccion,
+          anio: opts.anio,
+          tutor: '',
+          studentCount: newStudents.length,
+          updatedAt: nowIso,
+          revision: 1,
+          lastEditedBy: 'SIAGIE-2026-CLI',
+          hasEditPin: false,
+          tutorValidado: false,
+          updatedByRole: 'ROL_ADMIN',
+          bloqueosPorRol: {},
+        },
+        ...aulaIndex.filter((item) => item.id !== resolvedId),
+      ];
+      createdCount++;
       continue;
     }
     const existing = JSON.parse(existingRaw) as {
@@ -1021,15 +1207,26 @@ async function run() {
         updatedByRole: 'ROL_ADMIN',
         updatedByName: 'SIAGIE-2026-CLI',
       };
-      await upstashCommand(redisUrl, redisToken, ['SET', key, JSON.stringify(existing)]);
+      await upstashCommand(redisUrl, redisToken, ['SET', targetKey, JSON.stringify(existing)]);
       updatedCount++;
     }
+  }
+
+  if (createdCount > 0) {
+    await upstashCommand(redisUrl, redisToken, [
+      'SET',
+      'sanramon:aulas:index',
+      JSON.stringify(aulaIndex.slice(0, 120)),
+    ]);
   }
 
   const backupPath = path.join(opts.outDir, 'redis-backup.json');
   fs.writeFileSync(backupPath, JSON.stringify({ timestamp, classrooms: backupMap }, null, 2), 'utf8');
   console.log(`Respaldo previo guardado en: ${backupPath}`);
   console.log(`Aulas existentes actualizadas en Redis (solo Bloque IV + DNI/Cód. vacíos I): ${updatedCount}`);
+  if (opts.createMissing) {
+    console.log(`Aulas nuevas creadas en Redis (--create-missing): ${createdCount}`);
+  }
 }
 
 run().catch((err) => {
