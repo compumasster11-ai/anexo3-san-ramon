@@ -218,17 +218,21 @@ function inferSedeFromGradoSeccion(
   if (g === 'PRIMERO' && s >= 'Q' && s <= 'U') {
     return { sede: 'Turno Tarde Chontapaccha', turno: 'Tarde' };
   }
-  const recoletaMax: Record<string, string> = {
-    PRIMERO: 'I',
-    SEGUNDO: 'I',
-    TERCERO: 'G',
-    CUARTO: 'I',
+  // Official POBLACION_SAN_RAMON_2026 mapping:
+  // Chontapaccha Mañana: 1.° A–L, 2.° A–K, 3.° A–J, 4.° A–J, 5.° A–J (53 secciones)
+  // La Recoleta Mañana:  1.° M–P, 2.° L–P, 3.° K–O, 4.° K–N, 5.° K–N (22 secciones)
+  // Chontapaccha Tarde:  1.° Q–U (5 secciones)
+  const chontapacchaMax: Record<string, string> = {
+    PRIMERO: 'L',
+    SEGUNDO: 'K',
+    TERCERO: 'J',
+    CUARTO: 'J',
     QUINTO: 'J',
   };
-  if (recoletaMax[g] && s && s <= recoletaMax[g]) {
-    return { sede: 'Sede La Recoleta', turno: 'Mañana' };
+  if (chontapacchaMax[g] && s && s <= chontapacchaMax[g]) {
+    return { sede: 'Sede Chontapaccha', turno: 'Mañana' };
   }
-  return { sede: 'Sede Chontapaccha', turno: 'Mañana' };
+  return { sede: 'Sede La Recoleta', turno: 'Mañana' };
 }
 
 function slugifyIdPart(s: string): string {
