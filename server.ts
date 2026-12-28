@@ -1183,13 +1183,27 @@ async function startServer(): Promise<void> {
     }
 
     const porArea: Array<{ area: string; nota: string }> = [];
+    const normalizedAreasLogros: Record<string, { nota: string; descripcion: string }> = {};
     if (raw.areasLogros && typeof raw.areasLogros === 'object' && !Array.isArray(raw.areasLogros)) {
       for (const [area, entry] of Object.entries(raw.areasLogros as Record<string, unknown>)) {
+        if (typeof entry === 'string') {
+          const nota = entry.trim().toUpperCase();
+          if (nota === 'AD' || nota === 'A' || nota === 'B' || nota === 'C') {
+            porArea.push({ area, nota });
+            normalizedAreasLogros[area] = { nota, descripcion: '' };
+          }
+          continue;
+        }
         if (!entry || typeof entry !== 'object') continue;
-        const nota = getSafeString((entry as Record<string, unknown>).nota, 8)
-          .trim()
-          .toUpperCase();
-        if (nota) porArea.push({ area, nota });
+        const entryObj = entry as Record<string, unknown>;
+        const nota = getSafeString(entryObj.nota, 8).trim().toUpperCase();
+        if (nota === 'AD' || nota === 'A' || nota === 'B' || nota === 'C') {
+          porArea.push({ area, nota });
+          normalizedAreasLogros[area] = {
+            nota,
+            descripcion: getSafeString(entryObj.descripcion, 800),
+          };
+        }
       }
     } else if (
       raw.calificativos &&
@@ -1198,7 +1212,10 @@ async function startServer(): Promise<void> {
     ) {
       for (const [area, notaRaw] of Object.entries(raw.calificativos as Record<string, unknown>)) {
         const nota = getSafeString(notaRaw, 8).trim().toUpperCase();
-        if (nota) porArea.push({ area, nota });
+        if (nota === 'AD' || nota === 'A' || nota === 'B' || nota === 'C') {
+          porArea.push({ area, nota });
+          normalizedAreasLogros[area] = { nota, descripcion: '' };
+        }
       }
     }
 
@@ -1209,9 +1226,11 @@ async function startServer(): Promise<void> {
     const resumenCalifParts = ['AD', 'A', 'B', 'C']
       .filter((lvl) => (notaCounts.get(lvl) || 0) > 0)
       .map((lvl) => `${lvl}:${notaCounts.get(lvl)}`);
+    const resolvedConductaNota =
+      conductaNota || getSafeString(raw.conductaNivel, 8).trim().toUpperCase();
     const conductaResumen =
-      conductaNota || conductaPuntaje
-        ? `${conductaNota || ''}${conductaPuntaje ? ` (${conductaPuntaje}/20)` : ''}`.trim()
+      resolvedConductaNota || conductaPuntaje
+        ? `${resolvedConductaNota || ''}${conductaPuntaje ? ` (${conductaPuntaje}/20)` : ''}`.trim()
         : '';
 
     return {
@@ -1221,6 +1240,8 @@ async function startServer(): Promise<void> {
       edad,
       ...(fechaNacimiento ? { fechaNacimiento } : {}),
       conQuienVive,
+      conductaNota: resolvedConductaNota,
+      areasLogros: normalizedAreasLogros,
       criterios: {
         resumen: criteriosParts.join(' · '),
         comprensionLectora,
@@ -1238,6 +1259,35 @@ async function startServer(): Promise<void> {
         porArea,
       },
     };
+  };
+
+  const normalizeGradoKey = (value: unknown): string => {
+    const t = normalizeTextKey(value);
+    if (!t) return '';
+    if (/\b1\b|^1/.test(t) || t.includes('primero') || t.includes('primer')) return '1';
+    if (/\b2\b|^2/.test(t) || t.includes('segundo')) return '2';
+    if (/\b3\b|^3/.test(t) || t.includes('tercero') || t.includes('tercer')) return '3';
+    if (/\b4\b|^4/.test(t) || t.includes('cuarto')) return '4';
+    if (/\b5\b|^5/.test(t) || t.includes('quinto')) return '5';
+    return t;
+  };
+
+  const normalizeSedeKey = (value: unknown): string => {
+    const t = normalizeTextKey(value);
+    if (!t) return '';
+    if (t.includes('recoleta')) return 'recoleta';
+    if (t.includes('chontapaccha') && t.includes('tarde')) return 'chontapaccha-tarde';
+    if (t.includes('chontapaccha')) return 'chontapaccha-manana';
+    return t;
+  };
+
+  const normalizeTurnoKey = (sedeVal: unknown, turnoVal?: unknown): string => {
+    const t = normalizeTextKey(turnoVal);
+    if (t.includes('tarde')) return 'tarde';
+    if (t.includes('manana')) return 'manana';
+    const s = normalizeTextKey(sedeVal);
+    if (s.includes('tarde')) return 'tarde';
+    return 'manana';
   };
 
   // Real roster read endpoint for Step 2 (Estudiantes) — never returns static fake students
@@ -1269,19 +1319,30 @@ async function startServer(): Promise<void> {
         if (index.length === 0) {
           index = await rebuildIndexFromRedis();
         }
-        const nSede = normalizeTextKey(reqSede);
+        const nSede = normalizeSedeKey(reqSede);
         const nAnio = normalizeTextKey(reqAnio);
-        const nGrado = normalizeTextKey(reqGrado);
-        const nSeccion = normalizeTextKey(reqSeccion);
-        const nTurno = normalizeTextKey(reqTurno);
+        const nGrado = normalizeGradoKey(reqGrado);
+        const nSeccion = normalizeTextKey(reqSeccion).replace(/[^a-z0-9]/g, '');
+        const nTurno = reqTurno ? normalizeTurnoKey(reqSede, reqTurno) : '';
 
         const foundEntry = index.find((item) => {
           if (!ID_PATTERN.test(item.id)) return false;
-          if (nSede && normalizeTextKey(item.sede) !== nSede) return false;
+          if (nSede && normalizeSedeKey(item.sede) !== nSede) return false;
           if (nAnio && normalizeTextKey(item.anio) !== nAnio) return false;
-          if (nGrado && normalizeTextKey(item.grado) !== nGrado) return false;
-          if (nSeccion && normalizeTextKey(item.seccion) !== nSeccion) return false;
-          if (nTurno && !normalizeTextKey(item.sede).includes(nTurno)) return false;
+          if (nGrado && normalizeGradoKey(item.grado) !== nGrado) return false;
+          if (
+            nSeccion &&
+            normalizeTextKey(item.seccion).replace(/[^a-z0-9]/g, '') !== nSeccion
+          ) {
+            return false;
+          }
+          if (
+            nTurno &&
+            normalizeTurnoKey(item.sede, (item as unknown as Record<string, unknown>).turno) !==
+              nTurno
+          ) {
+            return false;
+          }
           return true;
         });
 
@@ -1317,12 +1378,50 @@ async function startServer(): Promise<void> {
         return;
       }
 
-      const parsed = JSON.parse(matchedRaw) as StoredAulaRecord;
+      const parsed = JSON.parse(matchedRaw) as StoredAulaRecord & Record<string, unknown>;
       const sanitized = sanitizeAulaForClient(parsed) as Record<string, unknown>;
       const rawStudents = Array.isArray(sanitized.students)
         ? (sanitized.students as Array<Record<string, unknown>>)
         : [];
       const students = rawStudents.map(normalizeStudentForNomina);
+      const rawConfig =
+        sanitized.config && typeof sanitized.config === 'object'
+          ? (sanitized.config as Record<string, unknown>)
+          : {};
+      const resolvedGradoNum = normalizeGradoKey(
+        rawConfig.grado ?? parsed.grado ?? reqGrado,
+      );
+      const gradoLabelMap: Record<string, string> = {
+        '1': '1.° de Secundaria',
+        '2': '2.° de Secundaria',
+        '3': '3.° de Secundaria',
+        '4': '4.° de Secundaria',
+        '5': '5.° de Secundaria',
+      };
+      const ensuredConfig = {
+        sede: getSafeString(rawConfig.sede ?? parsed.sede ?? reqSede, 80) || 'Sede La Recoleta',
+        nivel: 'Secundaria',
+        anio: getSafeString(rawConfig.anio ?? parsed.anio ?? reqAnio, 12) || '2026',
+        grado:
+          gradoLabelMap[resolvedGradoNum] ||
+          getSafeString(rawConfig.grado ?? parsed.grado ?? reqGrado, 60) ||
+          '1.° de Secundaria',
+        seccion: getSafeString(rawConfig.seccion ?? parsed.seccion ?? reqSeccion, 20) || 'A',
+        tutor: getSafeString(rawConfig.tutor, 120),
+        areasSeleccionadas:
+          Array.isArray(rawConfig.areasSeleccionadas) && rawConfig.areasSeleccionadas.length > 0
+            ? rawConfig.areasSeleccionadas
+            : [
+                'Comunicación',
+                'Matemática',
+                'Personal Social',
+                'Ciencia y Tecnología',
+                'Inglés como lengua extranjera',
+                'Arte y Cultura',
+                'Educación Física',
+                'Otras',
+              ],
+      };
 
       res.json({
         ok: true,
@@ -1331,6 +1430,7 @@ async function startServer(): Promise<void> {
         matchedId,
         aula: {
           ...sanitized,
+          config: ensuredConfig,
           students,
         },
         students,

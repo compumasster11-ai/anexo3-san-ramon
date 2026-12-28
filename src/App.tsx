@@ -70,13 +70,14 @@ const VALID_SECUNDARIA_GRADES = new Set([
 ]);
 
 function normalizeClassroom(data: ClassroomData): ClassroomData {
-  const grado = VALID_SECUNDARIA_GRADES.has(data.config.grado)
-    ? data.config.grado
+  const safeConfig = data.config || createDefaultClassroom().config;
+  const grado = VALID_SECUNDARIA_GRADES.has(safeConfig.grado)
+    ? safeConfig.grado
     : '1.° de Secundaria';
   return {
     ...data,
     config: {
-      ...data.config,
+      ...safeConfig,
       nivel: 'Secundaria',
       grado,
     },
