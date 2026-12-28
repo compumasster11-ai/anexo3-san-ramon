@@ -1633,32 +1633,6 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                             className="w-24 h-9 px-3 text-sm font-semibold bg-white border border-slate-300 rounded-lg tabular-nums"
                           />
                         </div>
-                        <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1">
-                            Equivalencia
-                          </label>
-                          <div className="inline-flex rounded-lg border border-slate-300 overflow-hidden">
-                            {(['AD', 'A', 'B', 'C'] as NivelLogro[]).map((lvl) => (
-                              <button
-                                key={lvl}
-                                type="button"
-                                onClick={() =>
-                                  onUpdateStudent(currentStudent.id, {
-                                    conductaNota: lvl,
-                                    personalizado: true,
-                                  })
-                                }
-                                className={`px-3 h-9 text-xs font-bold cursor-pointer ${
-                                  currentStudent.conductaNota === lvl
-                                    ? 'bg-[#0369A1] text-white'
-                                    : 'bg-white text-slate-600 hover:bg-sky-50'
-                                }`}
-                              >
-                                {lvl}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
                         {band.condicion && (
                           <div className="pt-5 text-xs font-medium text-slate-700">
                             Condición:{' '}
