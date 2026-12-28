@@ -17,6 +17,7 @@ import type {
   ClassroomData,
   ClassroomSummary,
   LocalBackupFilter,
+  NominaMeta,
   PresetCatalog,
   SaveConflictInfo,
   ServerStatus,
@@ -125,8 +126,17 @@ export default function App() {
   const [behaviorPolicy, setBehaviorPolicy] = useState<BehaviorPolicyConfig>(
     DEFAULT_BEHAVIOR_POLICY
   );
+  const [nominaMeta, setNominaMeta] = useState<NominaMeta>({
+    loading: false,
+    found: false,
+    source: 'empty',
+  });
   const [savingBlock, setSavingBlock] = useState<BlockKey | null>(null);
   const [blockToast, setBlockToast] = useState<string | null>(null);
+  const isDemoMode =
+    import.meta.env.VITE_DEMO_MODE === 'true' ||
+    (typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('demo') === '1');
 
   const autosaveTimerRef = useRef<number | null>(null);
   const classroomRef = useRef<ClassroomData>(classroom);
@@ -197,11 +207,90 @@ export default function App() {
     }
   }, []);
 
+  const refreshStep2Nomina = useCallback(async (force = false) => {
+    const active = classroomRef.current;
+    if (!status?.redisConnected) {
+      setNominaMeta({
+        loading: false,
+        found: false,
+        source: isDemoMode ? 'demo' : 'empty',
+        message: 'Upstash Redis no está conectado en este momento.',
+      });
+      return;
+    }
+    if (isDirty && !force) return;
+    setNominaMeta((prev) => ({ ...prev, loading: true }));
+    try {
+      const qs = new URLSearchParams({
+        id: active.id || '',
+        sede: active.config.sede || '',
+        anio: active.config.anio || '',
+        grado: active.config.grado || '',
+        seccion: active.config.seccion || '',
+      });
+      const res = await fetch(`/api/aulas/nomina?${qs.toString()}`, { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setNominaMeta({
+          loading: false,
+          found: false,
+          source: 'error',
+          message: data.error || 'No se pudo consultar la nómina en Upstash Redis.',
+        });
+        return;
+      }
+      if (data.found && data.aula) {
+        const normalized = normalizeClassroom(data.aula as ClassroomData);
+        setClassroom(normalized);
+        setIsDirty(false);
+        setNominaMeta({
+          loading: false,
+          found: true,
+          source: 'redis',
+          matchedId: data.matchedId || normalized.id,
+          updatedAt: data.updatedAt || normalized.updatedAt,
+        });
+      } else {
+        setNominaMeta({
+          loading: false,
+          found: false,
+          source: 'empty',
+          message:
+            'No existe una clave guardada para esta aula en Redis. Usa el archivo del Paso 1 o pide a Admin / PIP cargar la nómina SIAGIE.',
+        });
+        if (!active.students.length) {
+          setClassroom((prev) => ({ ...prev, students: [] }));
+        }
+      }
+    } catch {
+      setNominaMeta({
+        loading: false,
+        found: false,
+        source: 'error',
+        message: 'Error de red al consultar /api/aulas/nomina.',
+      });
+    }
+  }, [status?.redisConnected, isDirty, isDemoMode]);
+
   useEffect(() => {
     void refreshStatus();
     void refreshCatalog();
     void refreshBehaviorPolicy();
   }, [refreshStatus, refreshCatalog, refreshBehaviorPolicy]);
+
+  useEffect(() => {
+    if (step === 2 && status?.redisConnected) {
+      void refreshStep2Nomina(false);
+    }
+  }, [
+    step,
+    status?.redisConnected,
+    classroom.config.sede,
+    classroom.config.anio,
+    classroom.config.grado,
+    classroom.config.seccion,
+    refreshStep2Nomina,
+  ]);
 
   useEffect(() => {
     if (status?.redisConnected) {
@@ -1356,6 +1445,11 @@ export default function App() {
                     )
                   : null
               }
+              classroomLabel={`${classroom.config.grado} ${classroom.config.seccion} (${classroom.config.sede}, ${classroom.config.anio})`}
+              isReadOnly={rolesConfigured && session?.role !== 'ROL_ADMIN'}
+              demoMode={isDemoMode}
+              nominaMeta={nominaMeta}
+              onRefreshNomina={() => void refreshStep2Nomina(true)}
               onSetStudents={setStudents}
               onUpdateStudent={updateStudent}
               onDeleteStudent={deleteStudent}

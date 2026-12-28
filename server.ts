@@ -1105,6 +1105,246 @@ async function startServer(): Promise<void> {
     }
   });
 
+  // Helper: compute age safely from ISO or DD/MM/YYYY birth date
+  const computeAgeFromBirthDate = (rawBirth: unknown): string => {
+    const str = getSafeString(rawBirth, 32).trim();
+    if (!str) return '';
+    let y = 0;
+    let m = 0;
+    let d = 0;
+    const iso = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const dmy = str.match(/^(\d{2})[\/\-](\d{2})[\/\-](\d{4})/);
+    if (iso) {
+      y = Number(iso[1]);
+      m = Number(iso[2]);
+      d = Number(iso[3]);
+    } else if (dmy) {
+      d = Number(dmy[1]);
+      m = Number(dmy[2]);
+      y = Number(dmy[3]);
+    } else {
+      return '';
+    }
+    if (!Number.isFinite(y) || y < 1995 || y > 2026 || m < 1 || m > 12 || d < 1 || d > 31) {
+      return '';
+    }
+    const now = new Date();
+    let age = now.getFullYear() - y;
+    const mm = now.getMonth() + 1 - m;
+    if (mm < 0 || (mm === 0 && now.getDate() < d)) age--;
+    return age >= 5 && age <= 25 ? String(age) : '';
+  };
+
+  const normalizeTextKey = (value: unknown): string =>
+    getSafeString(value, 120)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const normalizeStudentForNomina = (raw: Record<string, unknown>): Record<string, unknown> => {
+    const edadRaw = getSafeString(raw.edad, 8).replace(/[^\d]/g, '');
+    const fechaNacimiento = getSafeString(raw.fechaNacimiento ?? raw.fecha_nacimiento, 32).trim();
+    const edad = edadRaw || computeAgeFromBirthDate(fechaNacimiento);
+
+    const viveConRaw = getSafeString(raw.conQuienVive ?? raw.con_quien_vive ?? raw.viveCon, 80).trim();
+    const viveConMulti = Array.isArray(raw.viveConMulti)
+      ? raw.viveConMulti.map((v) => getSafeString(v, 40).trim()).filter(Boolean)
+      : [];
+    const conQuienVive =
+      viveConRaw || (viveConMulti.length > 0 ? viveConMulti.join(', ') : '');
+
+    const comprensionLectora = getSafeString(raw.comprensionLectora, 40).trim();
+    const asistencia = getSafeString(raw.asisteRegularmente, 40).trim();
+    const conductaPuntaje = getSafeString(raw.conductaPuntaje, 12).trim();
+    const conductaNota = getSafeString(raw.conductaNota, 8).trim().toUpperCase();
+    const parsedCondScore = Number(conductaPuntaje.replace(',', '.'));
+    const requiereSustentoConducta =
+      conductaPuntaje !== '' && Number.isFinite(parsedCondScore) && parsedCondScore < 14;
+
+    const criteriosParts: string[] = [];
+    if (typeof raw.criterios === 'string' && raw.criterios.trim()) {
+      criteriosParts.push(getSafeString(raw.criterios, 200).trim());
+    } else if (Array.isArray(raw.criterios) && raw.criterios.length > 0) {
+      criteriosParts.push(
+        raw.criterios
+          .slice(0, 4)
+          .map((x) => getSafeString(x, 60).trim())
+          .filter(Boolean)
+          .join(' · '),
+      );
+    } else {
+      if (comprensionLectora) criteriosParts.push(`CL: ${comprensionLectora}`);
+      if (asistencia) criteriosParts.push(`Asist.: ${asistencia}`);
+      if (conductaPuntaje) {
+        criteriosParts.push(`Cond.: ${conductaPuntaje}/20`);
+      }
+    }
+
+    const porArea: Array<{ area: string; nota: string }> = [];
+    if (raw.areasLogros && typeof raw.areasLogros === 'object' && !Array.isArray(raw.areasLogros)) {
+      for (const [area, entry] of Object.entries(raw.areasLogros as Record<string, unknown>)) {
+        if (!entry || typeof entry !== 'object') continue;
+        const nota = getSafeString((entry as Record<string, unknown>).nota, 8)
+          .trim()
+          .toUpperCase();
+        if (nota) porArea.push({ area, nota });
+      }
+    } else if (
+      raw.calificativos &&
+      typeof raw.calificativos === 'object' &&
+      !Array.isArray(raw.calificativos)
+    ) {
+      for (const [area, notaRaw] of Object.entries(raw.calificativos as Record<string, unknown>)) {
+        const nota = getSafeString(notaRaw, 8).trim().toUpperCase();
+        if (nota) porArea.push({ area, nota });
+      }
+    }
+
+    const notaCounts = new Map<string, number>();
+    for (const item of porArea) {
+      notaCounts.set(item.nota, (notaCounts.get(item.nota) || 0) + 1);
+    }
+    const resumenCalifParts = ['AD', 'A', 'B', 'C']
+      .filter((lvl) => (notaCounts.get(lvl) || 0) > 0)
+      .map((lvl) => `${lvl}:${notaCounts.get(lvl)}`);
+    const conductaResumen =
+      conductaNota || conductaPuntaje
+        ? `${conductaNota || ''}${conductaPuntaje ? ` (${conductaPuntaje}/20)` : ''}`.trim()
+        : '';
+
+    return {
+      ...raw,
+      name: getSafeString(raw.name ?? raw.nombresApellidos ?? raw.nombre, 200).trim(),
+      dni: getSafeString(raw.dni, 24).trim(),
+      edad,
+      ...(fechaNacimiento ? { fechaNacimiento } : {}),
+      conQuienVive,
+      criterios: {
+        resumen: criteriosParts.join(' · '),
+        comprensionLectora,
+        asistencia,
+        conductaPuntaje,
+        requiereSustentoConducta,
+      },
+      calificativos: {
+        resumen:
+          resumenCalifParts.length > 0
+            ? resumenCalifParts.join(' ')
+            : conductaResumen || '',
+        areasCount: porArea.length,
+        conducta: conductaResumen,
+        porArea,
+      },
+    };
+  };
+
+  // Real roster read endpoint for Step 2 (Estudiantes) — never returns static fake students
+  app.get('/api/aulas/nomina', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isRedisConfigured()) {
+      res.status(503).json({
+        ok: false,
+        code: 'REDIS_NOT_CONFIGURED',
+        error: 'Upstash Redis no está configurado en el servidor.',
+      });
+      return;
+    }
+
+    const reqId = getSafeString(req.query.id, 80).trim();
+    const reqSede = getSafeString(req.query.sede, 80).trim();
+    const reqAnio = getSafeString(req.query.anio, 12).trim();
+    const reqGrado = getSafeString(req.query.grado, 60).trim();
+    const reqSeccion = getSafeString(req.query.seccion, 20).trim();
+    const reqTurno = getSafeString(req.query.turno, 20).trim();
+
+    try {
+      let matchedRaw: string | null = null;
+      let matchedId: string | null = null;
+      const hasMetaFilter = Boolean(reqSede || reqGrado || reqSeccion);
+
+      if (hasMetaFilter) {
+        let index = await readIndex();
+        if (index.length === 0) {
+          index = await rebuildIndexFromRedis();
+        }
+        const nSede = normalizeTextKey(reqSede);
+        const nAnio = normalizeTextKey(reqAnio);
+        const nGrado = normalizeTextKey(reqGrado);
+        const nSeccion = normalizeTextKey(reqSeccion);
+        const nTurno = normalizeTextKey(reqTurno);
+
+        const foundEntry = index.find((item) => {
+          if (!ID_PATTERN.test(item.id)) return false;
+          if (nSede && normalizeTextKey(item.sede) !== nSede) return false;
+          if (nAnio && normalizeTextKey(item.anio) !== nAnio) return false;
+          if (nGrado && normalizeTextKey(item.grado) !== nGrado) return false;
+          if (nSeccion && normalizeTextKey(item.seccion) !== nSeccion) return false;
+          if (nTurno && !normalizeTextKey(item.sede).includes(nTurno)) return false;
+          return true;
+        });
+
+        if (foundEntry) {
+          matchedRaw = await redisCommand<string | null>(['GET', `${AULA_PREFIX}${foundEntry.id}`]);
+          if (matchedRaw) matchedId = foundEntry.id;
+        }
+      }
+
+      if (!matchedRaw && !hasMetaFilter && reqId && ID_PATTERN.test(reqId)) {
+        matchedRaw = await redisCommand<string | null>(['GET', `${AULA_PREFIX}${reqId}`]);
+        if (matchedRaw) matchedId = reqId;
+      }
+
+      if (!matchedRaw) {
+        res.json({
+          ok: true,
+          found: false,
+          source: 'redis',
+          emptyReason: 'NO_CLASSROOM_IN_REDIS',
+          query: {
+            id: reqId || null,
+            sede: reqSede || null,
+            anio: reqAnio || null,
+            grado: reqGrado || null,
+            seccion: reqSeccion || null,
+            turno: reqTurno || null,
+          },
+          aula: null,
+          students: [],
+          studentCount: 0,
+        });
+        return;
+      }
+
+      const parsed = JSON.parse(matchedRaw) as StoredAulaRecord;
+      const sanitized = sanitizeAulaForClient(parsed) as Record<string, unknown>;
+      const rawStudents = Array.isArray(sanitized.students)
+        ? (sanitized.students as Array<Record<string, unknown>>)
+        : [];
+      const students = rawStudents.map(normalizeStudentForNomina);
+
+      res.json({
+        ok: true,
+        found: true,
+        source: 'redis',
+        matchedId,
+        aula: {
+          ...sanitized,
+          students,
+        },
+        students,
+        studentCount: students.length,
+        updatedAt: parsed.updatedAt || null,
+      });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Error al consultar la nómina en Upstash Redis.',
+      });
+    }
+  });
+
   // Load a specific classroom from Upstash Redis
   app.get('/api/aulas/:id', async (req: Request, res: Response) => {
     const id = String(req.params.id || '');

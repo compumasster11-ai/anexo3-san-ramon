@@ -74,8 +74,33 @@ export interface StudentRecord {
   apoyoRequerido: string;
   // VIII. Recomendaciones
   recomendaciones: string;
+  // Optional fields normalized by GET /api/aulas/nomina for Step 2 display
+  fechaNacimiento?: string;
+  conQuienVive?: string;
+  criterios?: {
+    resumen: string;
+    comprensionLectora?: string;
+    asistencia?: string;
+    conductaPuntaje?: string;
+    requiereSustentoConducta?: boolean;
+  };
+  calificativos?: {
+    resumen: string;
+    areasCount: number;
+    conducta?: string;
+    porArea: Array<{ area: string; nota: string }>;
+  };
   // Flag for quick scanning of edited exceptions
   personalizado?: boolean;
+}
+
+export interface NominaMeta {
+  loading: boolean;
+  found: boolean;
+  source: 'redis' | 'empty' | 'demo' | 'error';
+  message?: string;
+  matchedId?: string | null;
+  updatedAt?: string | null;
 }
 
 export interface ClassroomConfig {
