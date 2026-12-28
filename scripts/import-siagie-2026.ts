@@ -38,6 +38,10 @@ interface PadronStudent {
   nombres: string;
   nombreKey: string;
   idInterno: string;
+  fechaNacimiento: string;
+  edad: string;
+  conQuienVive: string;
+  estadoMatricula: string;
   isTrasladado: boolean;
   sourceSheet: string;
   rowIndex: number;
@@ -63,6 +67,33 @@ interface ConsolidadoGradeRecord {
   invalidTokens: { column: string; token: string }[];
 }
 
+interface SheetCoverageInfo {
+  sheetName: string;
+  areaCode: string;
+  mappedArea: string;
+  status: 'mapped' | 'transversal' | 'skipped_cast' | 'unrecognized';
+  nlColumns: string[];
+  studentRows: number;
+  gradedCells: number;
+}
+
+interface AreaIndexEntry {
+  grado: string;
+  gradoLabel: string;
+  seccion: string;
+  area: string;
+  sourceSheets: string[];
+  totalStudents: number;
+  gradedCount: number;
+  students: {
+    dni?: string;
+    codigoEstudiante?: string;
+    nombres: string;
+    nota: NivelLogro | null;
+    sourceSheets: string[];
+  }[];
+}
+
 interface DuplicateComparison {
   grado: string;
   keptFile: string;
@@ -85,10 +116,23 @@ interface ClassroomPayload {
     dni?: string;
     codigoEstudiante?: string;
     nombres: string;
+    fechaNacimiento?: string;
+    edad?: string;
+    conQuienVive?: string;
     areasLogros: Record<string, { nota: NivelLogro }>;
-    matchedBy: 'dni' | 'codigo' | 'grado_seccion_name' | 'consolidado_only';
+    matchedBy: 'dni' | 'codigo' | 'grado_seccion_name' | 'consolidado_only' | 'padron_only';
     warnings?: string[];
   }[];
+  areaIndex?: Record<
+    string,
+    {
+      dni?: string;
+      codigoEstudiante?: string;
+      nombres: string;
+      nota: NivelLogro | null;
+      sourceSheets: string[];
+    }[]
+  >;
 }
 
 const VALID_NOTAS = new Set<string>(['AD', 'A', 'B', 'C']);
@@ -291,6 +335,79 @@ function extractDni(raw: string): string {
   return '';
 }
 
+function parseFechaNacimiento(raw: string): string {
+  const text = String(raw || '').trim();
+  if (!text) return '';
+
+  // Serial numérico de fecha Excel (epoch 1899-12-30 UTC)
+  if (/^\d{4,6}(?:\.\d+)?$/.test(text)) {
+    const serial = Number(text);
+    if (Number.isFinite(serial) && serial >= 32000 && serial <= 60000) {
+      const utcMs = Date.UTC(1899, 11, 30) + Math.floor(serial) * 86_400_000;
+      const d = new Date(utcMs);
+      const y = d.getUTCFullYear();
+      if (y >= 1995 && y <= 2026) {
+        const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+        const day = String(d.getUTCDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+      }
+    }
+    return '';
+  }
+
+  // DD/MM/YYYY o DD-MM-YYYY
+  let m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(text);
+  if (m) {
+    const day = Number(m[1]);
+    const month = Number(m[2]);
+    const year = Number(m[3]);
+    if (year >= 1995 && year <= 2026 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+    return '';
+  }
+
+  // YYYY-MM-DD o YYYY/MM/DD (con o sin hora)
+  m = /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[T\s].*)?$/.exec(text);
+  if (m) {
+    const year = Number(m[1]);
+    const month = Number(m[2]);
+    const day = Number(m[3]);
+    if (year >= 1995 && year <= 2026 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+    return '';
+  }
+
+  return '';
+}
+
+function computeEdadFromFecha(fechaIso: string, referenceYear: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(fechaIso || '').trim());
+  if (!m) return '';
+  const birthYear = Number(m[1]);
+  const birthMonth = Number(m[2]);
+  const birthDay = Number(m[3]);
+  const now = new Date();
+  const refYear = Number.isFinite(referenceYear) ? referenceYear : now.getUTCFullYear();
+  const refMonth = refYear === now.getUTCFullYear() ? now.getUTCMonth() + 1 : 12;
+  const refDay = refYear === now.getUTCFullYear() ? now.getUTCDate() : 31;
+  let age = refYear - birthYear;
+  if (refMonth < birthMonth || (refMonth === birthMonth && refDay < birthDay)) {
+    age -= 1;
+  }
+  return age >= 5 && age <= 25 ? String(age) : '';
+}
+
+function extractEdad(rawEdad: string, fechaIso: string, referenceYear: number): string {
+  const cleaned = String(rawEdad || '').replace(/[^\d]/g, '');
+  if (cleaned) {
+    const n = Number(cleaned);
+    if (Number.isInteger(n) && n >= 5 && n <= 25) return String(n);
+  }
+  return computeEdadFromFecha(fechaIso, referenceYear);
+}
+
 function normalizeGrado(raw: string): string {
   const up = stripAccents(raw).toUpperCase().trim();
   if (up.includes('PRIMERO') || /\b1\b/.test(up) || up.startsWith('1°') || up.startsWith('1ER')) return 'PRIMERO';
@@ -380,7 +497,10 @@ function sha256File(filePath: string): string {
   return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
 }
 
-function parsePadronSheets(sheets: ParsedSheet[]): {
+function parsePadronSheets(
+  sheets: ParsedSheet[],
+  referenceYear: number,
+): {
   active: PadronStudent[];
   trasladados: PadronStudent[];
 } {
@@ -388,28 +508,91 @@ function parsePadronSheets(sheets: ParsedSheet[]): {
   const trasladados: PadronStudent[] = [];
 
   for (const sheet of sheets) {
-    const isTras = /traslad/i.test(sheet.name);
+    const isTrasSheet = /traslad|retirad/i.test(sheet.name);
     const defaultGrado = normalizeGrado(sheet.name);
     let headerIdx = -1;
     let dniCol = -1;
     let codCol = -1;
     let nomCol = -1;
+    let apPatCol = -1;
+    let apMatCol = -1;
+    let firstNameCol = -1;
     let gradoCol = -1;
     let secCol = -1;
     let idCol = -1;
+    let fechaNacCol = -1;
+    let edadCol = -1;
+    let conQuienViveCol = -1;
+    let estadoCol = -1;
 
     for (let r = 0; r < Math.min(12, sheet.rows.length); r++) {
       const norm = sheet.rows[r].map(normalizeHeader);
-      const hasName = norm.findIndex((h) => h.includes('NOMBRES') || h.includes('APELLIDOS') || h.includes('ESTUDIANTE'));
-      const hasDoc = norm.findIndex((h) => h.includes('DNI') || h.includes('COD') || h.includes('DOCUMENTO'));
+      const hasName = norm.findIndex(
+        (h) =>
+          h.includes('NOMBRES') ||
+          h.includes('APELLIDOS') ||
+          h.includes('ESTUDIANTE'),
+      );
+      const hasDoc = norm.findIndex(
+        (h) => h.includes('DNI') || h.includes('COD') || h.includes('DOCUMENTO'),
+      );
       if (hasName >= 0 || hasDoc >= 0) {
         headerIdx = r;
-        dniCol = norm.findIndex((h) => h === 'DNI' || h.includes('NRO DOC') || h.includes('DOCUMENTO'));
-        codCol = norm.findIndex((h) => h.includes('COD EST') || h.includes('CODIGO EST') || h.includes('COD MOD') || h === 'CODIGO');
-        nomCol = norm.findIndex((h) => h.includes('NOMBRES') || h.includes('APELLIDOS Y NOMBRES') || h === 'ESTUDIANTE');
-        gradoCol = norm.findIndex((h) => h === 'GRADO');
+        dniCol = norm.findIndex(
+          (h) =>
+            h === 'DNI' ||
+            h.includes('NRO DOC') ||
+            h.includes('NUM DOC') ||
+            h.includes('N DOC') ||
+            h.includes('DOCUMENTO'),
+        );
+        codCol = norm.findIndex(
+          (h) =>
+            h.includes('COD EST') ||
+            h.includes('CODIGO EST') ||
+            h.includes('CODIGO DEL EST') ||
+            h.includes('COD MOD') ||
+            h === 'CODIGO',
+        );
+        nomCol = norm.findIndex(
+          (h) =>
+            h.includes('APELLIDOS Y NOMBRES') ||
+            h.includes('NOMBRES Y APELLIDOS') ||
+            h === 'ESTUDIANTE',
+        );
+        apPatCol = norm.findIndex((h) => h.includes('APELLIDO PATERNO') || h === 'AP PATERNO' || h === 'PATERNO');
+        apMatCol = norm.findIndex((h) => h.includes('APELLIDO MATERNO') || h === 'AP MATERNO' || h === 'MATERNO');
+        firstNameCol = norm.findIndex((h) => h === 'NOMBRES' || h === 'PRIMER NOMBRE');
+        if (nomCol < 0 && firstNameCol >= 0 && apPatCol < 0) {
+          nomCol = firstNameCol;
+          firstNameCol = -1;
+        }
+        gradoCol = norm.findIndex((h) => h === 'GRADO' || h.includes('GRADO ACTUAL'));
         secCol = norm.findIndex((h) => h.startsWith('SECC'));
         idCol = norm.findIndex((h) => h === 'ID');
+        fechaNacCol = norm.findIndex(
+          (h) =>
+            h.includes('FECHA NAC') ||
+            h.includes('FECHA DE NAC') ||
+            h.includes('FEC NAC') ||
+            h.includes('F NAC') ||
+            h.includes('NACIMIENTO'),
+        );
+        edadCol = norm.findIndex((h) => h === 'EDAD' || h.startsWith('EDAD '));
+        conQuienViveCol = norm.findIndex(
+          (h) =>
+            h.includes('CON QUIEN VIVE') ||
+            h.includes('VIVE CON') ||
+            h.includes('QUIEN VIVE') ||
+            h.includes('CONVIVE'),
+        );
+        estadoCol = norm.findIndex(
+          (h) =>
+            h === 'ESTADO' ||
+            h.includes('ESTADO MATRICULA') ||
+            h.includes('SITUACION') ||
+            h.includes('CONDICION MATRICULA'),
+        );
         break;
       }
     }
@@ -417,15 +600,32 @@ function parsePadronSheets(sheets: ParsedSheet[]): {
 
     for (let r = headerIdx + 1; r < sheet.rows.length; r++) {
       const row = sheet.rows[r];
-      const nombres = (nomCol >= 0 ? row[nomCol] : '') || '';
+      let nombres = (nomCol >= 0 ? row[nomCol] : '') || '';
+      if (!nombres && (apPatCol >= 0 || apMatCol >= 0 || firstNameCol >= 0)) {
+        const ap = [apPatCol >= 0 ? row[apPatCol] : '', apMatCol >= 0 ? row[apMatCol] : '']
+          .map((s) => (s || '').trim())
+          .filter(Boolean)
+          .join(' ');
+        const fn = (firstNameCol >= 0 ? row[firstNameCol] : '').trim();
+        nombres = ap && fn ? `${ap}, ${fn}` : `${ap} ${fn}`.trim();
+      }
       const rawDni = (dniCol >= 0 ? row[dniCol] : '') || '';
       const rawCod = (codCol >= 0 ? row[codCol] : '') || '';
       const grado = normalizeGrado((gradoCol >= 0 ? row[gradoCol] : '') || defaultGrado);
       const seccion = normalizeSeccion(secCol >= 0 ? row[secCol] : '');
       const idInterno = idCol >= 0 ? row[idCol] : '';
+      const rawFechaNac = fechaNacCol >= 0 ? row[fechaNacCol] || '' : '';
+      const rawEdad = edadCol >= 0 ? row[edadCol] || '' : '';
+      const conQuienVive = conQuienViveCol >= 0 ? String(row[conQuienViveCol] || '').trim() : '';
+      const estadoMatricula = estadoCol >= 0 ? String(row[estadoCol] || '').trim() : '';
+
       if (!nombres && !rawDni && !rawCod) continue;
       if (isTrailingSummaryRow(row)) continue;
 
+      const isTrasStatus = /traslad|retirad/i.test(estadoMatricula);
+      const isTras = isTrasSheet || isTrasStatus;
+      const fechaNacimiento = parseFechaNacimiento(rawFechaNac);
+      const edad = extractEdad(rawEdad, fechaNacimiento, referenceYear);
       const dni = extractDni(rawDni) || extractDni(rawCod);
       const codigoEstudiante = rawCod || rawDni;
       const entry: PadronStudent = {
@@ -436,6 +636,10 @@ function parsePadronSheets(sheets: ParsedSheet[]): {
         nombres: nombres.trim(),
         nombreKey: normalizeNameKey(nombres),
         idInterno,
+        fechaNacimiento,
+        edad,
+        conQuienVive,
+        estadoMatricula,
         isTrasladado: isTras,
         sourceSheet: sheet.name,
         rowIndex: r + 1,
@@ -454,6 +658,7 @@ function parseConsolidadoWorkbook(
   grade: string;
   sections: string[];
   records: ConsolidadoGradeRecord[];
+  sheetCoverage: SheetCoverageInfo[];
   gradedCells: number;
   skippedCastCells: number;
   transversalSheets: string[];
@@ -466,6 +671,7 @@ function parseConsolidadoWorkbook(
   let detectedGrade = '';
   const sectionsSet = new Set<string>();
   const records: ConsolidadoGradeRecord[] = [];
+  const sheetCoverage: SheetCoverageInfo[] = [];
   const transversalSheets: string[] = [];
   const invalidTokens: { sheet: string; rowIndex: number; nombres: string; column: string; token: string }[] = [];
   const cellMap = new Map<string, string>();
@@ -485,7 +691,18 @@ function parseConsolidadoWorkbook(
     }
 
     const { code, mapped } = resolveSheetCodeAndArea(sheet.name);
-    if (!mapped) continue;
+    if (!mapped) {
+      sheetCoverage.push({
+        sheetName: sheet.name,
+        areaCode: code,
+        mappedArea: 'NO_MAPEADA',
+        status: 'unrecognized',
+        nlColumns: [],
+        studentRows: 0,
+        gradedCells: 0,
+      });
+      continue;
+    }
 
     let headerIdx = -1;
     let gradoCol = -1;
@@ -518,6 +735,9 @@ function parseConsolidadoWorkbook(
       transversalSheets.push(sheet.name);
     }
 
+    let sheetStudentRows = 0;
+    let sheetGradedCells = 0;
+
     for (let r = headerIdx + 1; r < sheet.rows.length; r++) {
       const row = sheet.rows[r];
       if (isTrailingSummaryRow(row)) {
@@ -530,6 +750,7 @@ function parseConsolidadoWorkbook(
       const codigoRaw = codCol >= 0 ? row[codCol] : '';
       const nombres = nomCol >= 0 ? row[nomCol] : '';
       if (!nombres && !codigoRaw) continue;
+      sheetStudentRows++;
 
       if (!detectedGrade && grado) detectedGrade = grado;
       if (seccion) sectionsSet.add(seccion);
@@ -539,7 +760,10 @@ function parseConsolidadoWorkbook(
       nlCols.forEach((c, i) => {
         const val = (nlTokens[i] || '').trim().toUpperCase();
         cellMap.set(`${sheet.name}|${seccion}|${rowKey}|${c.label}`, val);
-        if (VALID_NOTAS.has(val)) gradedCells++;
+        if (VALID_NOTAS.has(val)) {
+          gradedCells++;
+          sheetGradedCells++;
+        }
       });
 
       if (mapped === 'SKIP') {
@@ -582,12 +806,23 @@ function parseConsolidadoWorkbook(
         invalidTokens: agg.invalidTokens.map((token) => ({ column: 'NL', token })),
       });
     }
+
+    sheetCoverage.push({
+      sheetName: sheet.name,
+      areaCode: code,
+      mappedArea: mapped,
+      status: mapped === 'SKIP' ? 'skipped_cast' : mapped === 'TRANSVERSAL' ? 'transversal' : 'mapped',
+      nlColumns: nlCols.map((c) => c.label),
+      studentRows: sheetStudentRows,
+      gradedCells: sheetGradedCells,
+    });
   }
 
   return {
     grade: detectedGrade || 'DESCONOCIDO',
     sections: Array.from(sectionsSet).sort(),
     records,
+    sheetCoverage,
     gradedCells,
     skippedCastCells,
     transversalSheets,
@@ -700,7 +935,10 @@ async function run() {
 
   console.log('Leyendo padrón SIAGIE...');
   const padronSheets = await parseXlsxFileNode(opts.padron);
-  const { active: padronActive, trasladados: padronTrasladados } = parsePadronSheets(padronSheets);
+  const { active: padronActive, trasladados: padronTrasladados } = parsePadronSheets(
+    padronSheets,
+    Number(opts.anio) || 2026,
+  );
 
   const byDni = new Map<string, PadronStudent>();
   const byCodigo = new Map<string, PadronStudent>();
@@ -779,19 +1017,38 @@ async function run() {
     }
   }
 
-  // Cruzar con Padrón y construir aulas
+  // Cruzar con Padrón y construir aulas + índice por (grado, seccion, area)
   const classroomMap = new Map<string, ClassroomPayload>();
+  const studentIndexByRoom = new Map<string, Map<string, ClassroomPayload['students'][number]>>();
+  const areaIndexMap = new Map<string, Map<string, { dni?: string; codigoEstudiante?: string; nombres: string; nota: NivelLogro | null; sourceSheets: Set<string> }>>();
+  const areaSheetsMap = new Map<string, Set<string>>();
   const trasladadosDiscrepancies: { grado: string; seccion: string; nombres: string; codigo: string; dni: string }[] = [];
   const unmatchedRows: { grado: string; seccion: string; sheet: string; nombres: string; codigo: string }[] = [];
   const gradeSummaries: Record<string, unknown> = {};
-  const matchCounts = { dni: 0, codigo: 0, grado_seccion_name: 0, consolidado_only: 0 };
+  const matchCounts = { dni: 0, codigo: 0, grado_seccion_name: 0, consolidado_only: 0, padron_only: 0 };
+
+  const ensureClassroom = (grado: string, seccion: string): string => {
+    const roomId = `${opts.anio}-${grado.toLowerCase()}-${(seccion || 'sin-sec').toLowerCase()}`;
+    if (!classroomMap.has(roomId)) {
+      classroomMap.set(roomId, {
+        id: roomId,
+        grado,
+        gradoLabel: GRADO_LABELS[grado] || grado,
+        seccion,
+        anio: opts.anio,
+        students: [],
+        areaIndex: {},
+      });
+    }
+    if (!studentIndexByRoom.has(roomId)) {
+      studentIndexByRoom.set(roomId, new Map());
+    }
+    return roomId;
+  };
 
   for (const [grado, entry] of chosenByGrade.entries()) {
     const d = entry.data;
     const seenTras = new Set<string>();
-
-    // Agrupar por aula + estudiante
-    const studentIndexByRoom = new Map<string, Map<string, ClassroomPayload['students'][number]>>();
 
     for (const rec of d.records) {
       const trasMatch =
@@ -835,20 +1092,7 @@ async function run() {
         });
       }
 
-      const roomId = `${opts.anio}-${grado.toLowerCase()}-${(rec.seccion || 'sin-sec').toLowerCase()}`;
-      if (!classroomMap.has(roomId)) {
-        classroomMap.set(roomId, {
-          id: roomId,
-          grado,
-          gradoLabel: GRADO_LABELS[grado] || grado,
-          seccion: rec.seccion,
-          anio: opts.anio,
-          students: [],
-        });
-      }
-      if (!studentIndexByRoom.has(roomId)) {
-        studentIndexByRoom.set(roomId, new Map());
-      }
+      const roomId = ensureClassroom(rec.grado, rec.seccion);
       const sKey = matched ? matched.codigoEstudiante || matched.dni || matched.nombreKey : rec.codigoNorm || rec.nombreKey;
       const roomStudents = studentIndexByRoom.get(roomId)!;
       if (!roomStudents.has(sKey)) {
@@ -857,6 +1101,9 @@ async function run() {
           dni: matched?.dni || rec.dniNorm || undefined,
           codigoEstudiante: matched?.codigoEstudiante || rec.codigoRaw || undefined,
           nombres: matched?.nombres || rec.nombres,
+          fechaNacimiento: matched?.fechaNacimiento || '',
+          edad: matched?.edad || '',
+          conQuienVive: matched?.conQuienVive || '',
           areasLogros: {},
           matchedBy,
         };
@@ -864,12 +1111,39 @@ async function run() {
         classroomMap.get(roomId)!.students.push(stObj);
       }
 
+      const stObj = roomStudents.get(sKey)!;
       // Agrupar CCSS+DPCC -> Personal Social y EREL+EPT -> Otras: conservar mayor nivel si ambas existen
       if (rec.aggregatedNota) {
-        const stObj = roomStudents.get(sKey)!;
         const existing = stObj.areasLogros[rec.mappedArea]?.nota;
         if (!existing || GRADE_SCORE[rec.aggregatedNota] > GRADE_SCORE[existing]) {
           stObj.areasLogros[rec.mappedArea] = { nota: rec.aggregatedNota };
+        }
+      }
+
+      // Índice explícito por (grado, seccion, area) preservando también alumnos sin NL (null)
+      const areaKey = `${rec.grado}|${rec.seccion}|${rec.mappedArea}`;
+      if (!areaIndexMap.has(areaKey)) {
+        areaIndexMap.set(areaKey, new Map());
+        areaSheetsMap.set(areaKey, new Set());
+      }
+      areaSheetsMap.get(areaKey)!.add(rec.sheetName);
+      const areaStudents = areaIndexMap.get(areaKey)!;
+      const prevAreaEntry = areaStudents.get(sKey);
+      if (!prevAreaEntry) {
+        areaStudents.set(sKey, {
+          dni: stObj.dni,
+          codigoEstudiante: stObj.codigoEstudiante,
+          nombres: stObj.nombres,
+          nota: rec.aggregatedNota ?? null,
+          sourceSheets: new Set([rec.sheetName]),
+        });
+      } else {
+        prevAreaEntry.sourceSheets.add(rec.sheetName);
+        if (
+          rec.aggregatedNota &&
+          (!prevAreaEntry.nota || GRADE_SCORE[rec.aggregatedNota] > GRADE_SCORE[prevAreaEntry.nota])
+        ) {
+          prevAreaEntry.nota = rec.aggregatedNota;
         }
       }
     }
@@ -879,6 +1153,8 @@ async function run() {
       sha256: entry.sha256,
       sections: d.sections,
       sectionCount: d.sections.length,
+      sheetCount: d.sheetCoverage.length,
+      sheetCoverage: d.sheetCoverage,
       gradedCells: d.gradedCells,
       skippedCastCells: d.skippedCastCells,
       transversalSheetsSkipped: d.transversalSheets,
@@ -890,7 +1166,88 @@ async function run() {
     };
   }
 
+  // Asegurar matrícula activa completa del padrón (sin trasladados), incluso si aún no figura en consolidado
+  for (const st of padronActive) {
+    if (!st.grado || !st.seccion) continue;
+    const roomId = ensureClassroom(st.grado, st.seccion);
+    const roomStudents = studentIndexByRoom.get(roomId)!;
+    const sKey = st.codigoEstudiante || st.dni || st.nombreKey;
+    if (!roomStudents.has(sKey)) {
+      const existingByDniOrCod = Array.from(roomStudents.values()).find(
+        (cur) =>
+          (st.dni && cur.dni === st.dni) ||
+          (st.codigoEstudiante &&
+            normalizeIdentifier(cur.codigoEstudiante || '') === normalizeIdentifier(st.codigoEstudiante)),
+      );
+      if (existingByDniOrCod) {
+        if (!existingByDniOrCod.fechaNacimiento && st.fechaNacimiento) {
+          existingByDniOrCod.fechaNacimiento = st.fechaNacimiento;
+        }
+        if (!existingByDniOrCod.edad && st.edad) {
+          existingByDniOrCod.edad = st.edad;
+        }
+        if (!existingByDniOrCod.conQuienVive && st.conQuienVive) {
+          existingByDniOrCod.conQuienVive = st.conQuienVive;
+        }
+        continue;
+      }
+      matchCounts.padron_only++;
+      const stObj: ClassroomPayload['students'][number] = {
+        dni: st.dni || undefined,
+        codigoEstudiante: st.codigoEstudiante || undefined,
+        nombres: st.nombres,
+        fechaNacimiento: st.fechaNacimiento || '',
+        edad: st.edad || '',
+        conQuienVive: st.conQuienVive || '',
+        areasLogros: {},
+        matchedBy: 'padron_only',
+      };
+      roomStudents.set(sKey, stObj);
+      classroomMap.get(roomId)!.students.push(stObj);
+    }
+  }
+
+  // Materializar índice global y por aula indexado por (grado, seccion, area)
+  const areaIndexByGradoSeccionArea: Record<string, AreaIndexEntry> = {};
+  for (const [areaKey, studentMap] of areaIndexMap.entries()) {
+    const [grado, seccion, area] = areaKey.split('|');
+    const studentsList = Array.from(studentMap.values())
+      .map((item) => ({
+        ...(item.dni ? { dni: item.dni } : {}),
+        ...(item.codigoEstudiante ? { codigoEstudiante: item.codigoEstudiante } : {}),
+        nombres: item.nombres,
+        nota: item.nota,
+        sourceSheets: Array.from(item.sourceSheets).sort(),
+      }))
+      .sort((a, b) => a.nombres.localeCompare(b.nombres, 'es'));
+    const entry: AreaIndexEntry = {
+      grado,
+      gradoLabel: GRADO_LABELS[grado] || grado,
+      seccion,
+      area,
+      sourceSheets: Array.from(areaSheetsMap.get(areaKey) || []).sort(),
+      totalStudents: studentsList.length,
+      gradedCount: studentsList.filter((s) => s.nota !== null).length,
+      students: studentsList,
+    };
+    areaIndexByGradoSeccionArea[areaKey] = entry;
+    const roomId = `${opts.anio}-${grado.toLowerCase()}-${(seccion || 'sin-sec').toLowerCase()}`;
+    const room = classroomMap.get(roomId);
+    if (room) {
+      room.areaIndex = room.areaIndex || {};
+      room.areaIndex[area] = studentsList;
+    }
+  }
+
   const classrooms = Array.from(classroomMap.values()).sort((a, b) => a.id.localeCompare(b.id));
+  for (const room of classrooms) {
+    room.students.sort((a, b) => a.nombres.localeCompare(b.nombres, 'es'));
+  }
+
+  const padronWithFecha = padronActive.filter((s) => Boolean(s.fechaNacimiento)).length;
+  const padronWithEdad = padronActive.filter((s) => Boolean(s.edad)).length;
+  const padronWithConQuienVive = padronActive.filter((s) => Boolean(s.conQuienVive)).length;
+
   const auditReport = {
     generatedAt: new Date().toISOString(),
     anio: opts.anio,
@@ -899,6 +1256,16 @@ async function run() {
     padron: {
       activeCount: padronActive.length,
       trasladadosExcludedCount: padronTrasladados.length,
+      withFechaNacimiento: padronWithFecha,
+      withEdad: padronWithEdad,
+      withConQuienVive: padronWithConQuienVive,
+      trasladadosSample: padronTrasladados.slice(0, 50).map((t) => ({
+        grado: t.grado,
+        seccion: t.seccion,
+        dni: t.dni,
+        codigoEstudiante: t.codigoEstudiante,
+        motivo: t.estadoMatricula || t.sourceSheet,
+      })),
     },
     duplicateComparisons,
     trasladadosDiscrepancies,
@@ -906,6 +1273,7 @@ async function run() {
     unmatchedCount: unmatchedRows.length,
     unmatchedSample: unmatchedRows.slice(0, 100),
     classroomsPrepared: classrooms.length,
+    areaIndexKeysCount: Object.keys(areaIndexByGradoSeccionArea).length,
     gradeSummaries,
   };
 
@@ -914,7 +1282,9 @@ async function run() {
     generatedAt: auditReport.generatedAt,
     anio: opts.anio,
     onlyBlockIVAndEmptyBlockI: true,
+    behaviorLeftPendingAuxiliar: true,
     classrooms,
+    areaIndexByGradoSeccionArea,
   };
 
   const auditPath = path.join(opts.outDir, 'audit-report.json');
@@ -925,7 +1295,9 @@ async function run() {
   console.log(`Auditoría guardada en: ${auditPath}`);
   console.log(`Payload listo en:      ${payloadPath}`);
   console.log(`Aulas preparadas:      ${classrooms.length}`);
-  console.log(`Cruces: dni=${matchCounts.dni}, codigo=${matchCounts.codigo}, grado+sec+nombre=${matchCounts.grado_seccion_name}, sin_padron=${matchCounts.consolidado_only}`);
+  console.log(`Índice (grado,sección,área): ${Object.keys(areaIndexByGradoSeccionArea).length} claves`);
+  console.log(`Padrón activo:         ${padronActive.length} (trasladados excluidos: ${padronTrasladados.length}; fechaNac: ${padronWithFecha}; edad: ${padronWithEdad}; conQuienVive: ${padronWithConQuienVive})`);
+  console.log(`Cruces: dni=${matchCounts.dni}, codigo=${matchCounts.codigo}, grado+sec+nombre=${matchCounts.grado_seccion_name}, sin_padron=${matchCounts.consolidado_only}, solo_padron=${matchCounts.padron_only}`);
   if (duplicateComparisons.length > 0) {
     for (const dup of duplicateComparisons) {
       console.log(`Duplicado resuelto [${dup.grado}]: conservado "${dup.keptFile}" sobre "${dup.discardedFile}" (${dup.cellDiffCount} celdas distintas).`);
@@ -1041,10 +1413,12 @@ async function run() {
         name: st.nombres,
         dni: st.dni || '',
         codigoEstudiante: st.codigoEstudiante || '',
-        edad: '',
+        fechaNacimiento: st.fechaNacimiento || '',
+        edad: st.edad || '',
         hermanos: '',
         contacto: '',
-        viveCon: '',
+        viveCon: st.conQuienVive || '',
+        conQuienVive: st.conQuienVive || '',
         viveConObs: '',
         participacionFamilia: 'Ocasionalmente',
         participacionObs: '',
@@ -1093,6 +1467,7 @@ async function run() {
           ],
         },
         students: newStudents,
+        areaIndex: room.areaIndex || {},
         updatedAt: nowIso,
         revision: 1,
         lastEditedBy: 'SIAGIE-2026-CLI',
@@ -1148,10 +1523,15 @@ async function run() {
       students?: {
         dni?: string;
         codigoEstudiante?: string;
+        fechaNacimiento?: string;
+        edad?: string;
+        viveCon?: string;
+        conQuienVive?: string;
         name?: string;
         nombres?: string;
         areasLogros?: Record<string, { nota?: string; descripcion?: string }>;
       }[];
+      areaIndex?: ClassroomPayload['areaIndex'];
     };
     backupMap[room.id] = existing;
     await upstashCommand(redisUrl, redisToken, [
@@ -1183,6 +1563,19 @@ async function run() {
         st.codigoEstudiante = inc.codigoEstudiante;
         changed = true;
       }
+      if (!st.fechaNacimiento && inc.fechaNacimiento) {
+        st.fechaNacimiento = inc.fechaNacimiento;
+        changed = true;
+      }
+      if (!st.edad && inc.edad) {
+        st.edad = inc.edad;
+        changed = true;
+      }
+      if (!st.conQuienVive && !st.viveCon && inc.conQuienVive) {
+        st.conQuienVive = inc.conQuienVive;
+        st.viveCon = inc.conQuienVive;
+        changed = true;
+      }
       st.areasLogros = st.areasLogros || {};
       for (const [area, data] of Object.entries(inc.areasLogros)) {
         if (!VALID_NOTAS.has(data.nota)) continue;
@@ -1192,6 +1585,14 @@ async function run() {
           changed = true;
         }
       }
+    }
+    if (
+      room.areaIndex &&
+      Object.keys(room.areaIndex).length > 0 &&
+      JSON.stringify(existing.areaIndex || {}) !== JSON.stringify(room.areaIndex)
+    ) {
+      existing.areaIndex = room.areaIndex;
+      changed = true;
     }
 
     if (changed) {

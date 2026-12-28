@@ -412,17 +412,17 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
     area: string,
     patch: Partial<{ nota: NivelLogro; descripcion: string }>
   ) => {
-    const current = student.areasLogros[area] || {
-      nota: 'A' as NivelLogro,
-      descripcion: getAreaDefaultDescription(area, 'A'),
-    };
-    const nextNota = patch.nota ?? current.nota;
+    const current = student.areasLogros?.[area];
+    const nextNota = patch.nota ?? current?.nota;
+    if (!nextNota) {
+      return;
+    }
     const nextDesc =
       patch.descripcion !== undefined
         ? patch.descripcion
-        : patch.nota && patch.nota !== current.nota
+        : patch.nota && patch.nota !== current?.nota
         ? getAreaDefaultDescription(area, patch.nota)
-        : current.descripcion;
+        : current?.descripcion ?? '';
     onUpdateStudent(student.id, {
       areasLogros: {
         ...student.areasLogros,
@@ -490,6 +490,48 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
     selectedAreaFilter === 'ALL'
       ? config.areasSeleccionadas
       : config.areasSeleccionadas.filter((a) => a === selectedAreaFilter);
+
+  const areaGradedCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const area of config.areasSeleccionadas) {
+      counts[area] = students.reduce((acc, s) => {
+        const nota = s.areasLogros?.[area]?.nota;
+        return nota === 'AD' || nota === 'A' || nota === 'B' || nota === 'C' ? acc + 1 : acc;
+      }, 0);
+    }
+    return counts;
+  }, [students, config.areasSeleccionadas]);
+
+  const studentsWithAnyLoadedNota = useMemo(
+    () =>
+      students.reduce((acc, s) => {
+        const hasAny = config.areasSeleccionadas.some((a) => {
+          const nota = s.areasLogros?.[a]?.nota;
+          return nota === 'AD' || nota === 'A' || nota === 'B' || nota === 'C';
+        });
+        return hasAny ? acc + 1 : acc;
+      }, 0),
+    [students, config.areasSeleccionadas]
+  );
+
+  const getLoadedAverageNota = (student: StudentRecord): NivelLogro | '' => {
+    const weights: Record<NivelLogro, number> = { AD: 4, A: 3, B: 2, C: 1 };
+    let sum = 0;
+    let count = 0;
+    for (const area of config.areasSeleccionadas) {
+      const nota = student.areasLogros?.[area]?.nota;
+      if (nota === 'AD' || nota === 'A' || nota === 'B' || nota === 'C') {
+        sum += weights[nota];
+        count += 1;
+      }
+    }
+    if (!count) return '';
+    const avg = sum / count;
+    if (avg >= 3.5) return 'AD';
+    if (avg >= 2.5) return 'A';
+    if (avg >= 1.5) return 'B';
+    return 'C';
+  };
 
   const fortalezasGroups: PhraseGroup[] = showOtherProfiles
     ? (['AD', 'A', 'B', 'C'] as PerfilSugerencia[]).flatMap((p) =>
@@ -1269,10 +1311,12 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                         onChange={(e) => setSelectedAreaFilter(e.target.value)}
                         className="h-9 px-2.5 text-xs font-medium bg-white border border-slate-300 rounded-lg text-slate-800"
                       >
-                        <option value="ALL">Todas las áreas ({config.areasSeleccionadas.length})</option>
+                        <option value="ALL">
+                          Todas las áreas ({config.areasSeleccionadas.length})
+                        </option>
                         {config.areasSeleccionadas.map((a) => (
                           <option key={a} value={a}>
-                            {a}
+                            {a} ({areaGradedCounts[a] ?? 0}/{students.length} con NL)
                           </option>
                         ))}
                       </select>
@@ -1280,14 +1324,46 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                   </div>
                 </div>
 
+                <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11.5px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                  {selectedAreaFilter === 'ALL' ? (
+                    <span>
+                      Cobertura de notas cargadas en la sección:{' '}
+                      <strong>
+                        {studentsWithAnyLoadedNota} / {students.length}
+                      </strong>{' '}
+                      estudiantes con al menos un NL registrado.
+                    </span>
+                  ) : (
+                    <span>
+                      Área seleccionada: <strong>{selectedAreaFilter}</strong> ·{' '}
+                      <strong>
+                        {areaGradedCounts[selectedAreaFilter] ?? 0} / {students.length}
+                      </strong>{' '}
+                      estudiantes con NL cargado.
+                      {(areaGradedCounts[selectedAreaFilter] ?? 0) === 0 && (
+                        <span className="ml-1 text-amber-800 font-medium">
+                          (Sin calificaciones cargadas todavía; no se asignan notas por defecto).
+                        </span>
+                      )}
+                    </span>
+                  )}
+                  <span className="text-slate-500">
+                    Comportamiento: pendiente de Auxiliar cuando esté vacío.
+                  </span>
+                </div>
+
                 {/* Areas list */}
                 <div className="space-y-3">
                   {visibleAreas.map((area) => {
-                    const entry = currentStudent.areasLogros[area] || {
-                      nota: 'A' as NivelLogro,
-                      descripcion: '',
-                    };
-                    const activeExampleLevel = areaExampleTab[area] || entry.nota;
+                    const rawEntry = currentStudent.areasLogros?.[area];
+                    const hasLoadedNota =
+                      rawEntry?.nota === 'AD' ||
+                      rawEntry?.nota === 'A' ||
+                      rawEntry?.nota === 'B' ||
+                      rawEntry?.nota === 'C';
+                    const entryNota = hasLoadedNota ? rawEntry.nota : null;
+                    const entryDesc = rawEntry?.descripcion ?? '';
+                    const activeExampleLevel = areaExampleTab[area] || entryNota || 'A';
                     const examples = AREA_EJEMPLOS_CNEB[area]?.[activeExampleLevel] || [];
                     const areaEditable = canEditArea(session, rolesConfigured, area, locks, tutorValidado);
 
@@ -1303,6 +1379,11 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                           <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0C4A6E]">
                             {!areaEditable && <Lock className="w-3 h-3 text-slate-400" />}
                             {area}
+                            {!hasLoadedNota && (
+                              <span className="px-1.5 py-0.5 rounded border border-slate-300 bg-slate-100 text-[10px] font-semibold text-slate-600">
+                                Sin NL
+                              </span>
+                            )}
                           </span>
                           <div className="flex items-center gap-2">
                             <input
@@ -1330,7 +1411,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                                     setAreaExampleTab((prev) => ({ ...prev, [area]: lvl }));
                                   }}
                                   className={`px-2.5 h-8 text-xs font-bold cursor-pointer ${
-                                    entry.nota === lvl
+                                    entryNota === lvl
                                       ? 'bg-[#0369A1] text-white'
                                       : 'bg-white text-slate-600 hover:bg-sky-50'
                                   }`}
@@ -1344,18 +1425,21 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
 
                         <textarea
                           rows={2}
-                          value={entry.descripcion}
+                          disabled={!hasLoadedNota}
+                          value={entryDesc}
                           onChange={(e) =>
                             handleUpdateSingleArea(currentStudent, area, {
                               descripcion: e.target.value,
                             })
                           }
                           placeholder={
-                            area === 'Otras'
+                            !hasLoadedNota
+                              ? 'Primero selecciona un nivel (AD, A, B o C) o importa el consolidado SIAGIE para registrar la descripción...'
+                              : area === 'Otras'
                               ? 'Área adicional (opcional): p. ej. Castellano como segunda lengua, y su logro'
                               : 'Descripción breve del logro...'
                           }
-                          className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md"
+                          className="w-full p-2 text-xs bg-white border border-slate-300 rounded-md disabled:bg-slate-50 disabled:text-slate-500"
                         />
 
                         {examples.length > 0 && (
@@ -1383,14 +1467,15 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                             </div>
                             <div className="flex flex-wrap gap-1.5">
                               {examples.map((ex) => {
-                                const selected = hasPhrase(entry.descripcion, ex);
+                                const selected = hasPhrase(entryDesc, ex);
                                 return (
                                   <button
                                     key={ex}
                                     type="button"
                                     onClick={() =>
                                       handleUpdateSingleArea(currentStudent, area, {
-                                        descripcion: togglePhraseInText(entry.descripcion, ex),
+                                        ...(hasLoadedNota ? {} : { nota: activeExampleLevel }),
+                                        descripcion: togglePhraseInText(entryDesc, ex),
                                       })
                                     }
                                     className={`text-left text-[11px] leading-snug px-2 py-1 rounded-md border cursor-pointer ${
@@ -1633,7 +1718,7 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                             className="w-24 h-9 px-3 text-sm font-semibold bg-white border border-slate-300 rounded-lg tabular-nums"
                           />
                         </div>
-                        {band.condicion && (
+                        {band.condicion ? (
                           <div className="pt-5 text-xs font-medium text-slate-700">
                             Condición:{' '}
                             <span
@@ -1646,6 +1731,12 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                               {band.condicion}
                             </span>
                           </div>
+                        ) : (
+                          !String(currentStudent.conductaPuntaje ?? '').trim() && (
+                            <div className="pt-5 text-xs font-medium text-slate-500">
+                              Estado: <span className="font-semibold text-slate-700">Pendiente de Auxiliar</span>
+                            </div>
+                          )
                         )}
                       </div>
                       {(band.needsScaleTieBreak ||
@@ -1866,6 +1957,36 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
       {/* Mode 2: Quick classroom table view */}
       {viewMode === 'tabla' && (
         <section className="bg-[#0B2C4A] border border-[#1E4D7B] border-t-4 border-t-[#C89211] rounded-xl overflow-hidden shadow-md">
+          <div className="bg-slate-50 border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-slate-700">
+              {selectedAreaFilter === 'ALL' ? (
+                <>
+                  <strong>Nivel general (promedio real):</strong>{' '}
+                  {studentsWithAnyLoadedNota} / {students.length} estudiantes con NL cargado.
+                </>
+              ) : (
+                <>
+                  <strong>Área activa: {selectedAreaFilter}</strong> ·{' '}
+                  {areaGradedCounts[selectedAreaFilter] ?? 0} / {students.length} estudiantes con NL cargado.
+                </>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <label className="text-[11px] font-medium text-slate-600">Área:</label>
+              <select
+                value={selectedAreaFilter}
+                onChange={(e) => setSelectedAreaFilter(e.target.value)}
+                className="h-8 px-2 text-xs font-medium bg-white border border-slate-300 rounded-md text-slate-800"
+              >
+                <option value="ALL">Todas las áreas ({config.areasSeleccionadas.length})</option>
+                {config.areasSeleccionadas.map((a) => (
+                  <option key={a} value={a}>
+                    {a} ({areaGradedCounts[a] ?? 0}/{students.length} con NL)
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
           <div className="overflow-x-auto bg-white">
             <table className="w-full text-left border-collapse">
               <thead>
@@ -1873,16 +1994,28 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                   <th className="py-3 px-4 w-12">N.°</th>
                   <th className="py-3 px-4">Estudiante</th>
                   <th className="py-3 px-3 w-20 text-center">Avance</th>
-                  <th className="py-3 px-3 w-36">Nivel general</th>
-                  <th className="py-3 px-3 w-28">Conducta</th>
+                  <th className="py-3 px-3 w-40">
+                    {selectedAreaFilter === 'ALL' ? 'Nivel general' : `NL · ${selectedAreaFilter}`}
+                  </th>
+                  <th className="py-3 px-3 w-32">Conducta</th>
                   <th className="py-3 px-3 w-40">Asistencia</th>
                   <th className="py-3 px-4 w-28 text-right">Editar</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-sm">
                 {students.map((s, idx) => {
-                  const avg = getAverageNota(s, config.areasSeleccionadas);
+                  const isSingleArea = selectedAreaFilter !== 'ALL';
+                  const areaRawNota = isSingleArea ? s.areasLogros?.[selectedAreaFilter]?.nota : undefined;
+                  const cellNota: NivelLogro | '' = isSingleArea
+                    ? areaRawNota === 'AD' || areaRawNota === 'A' || areaRawNota === 'B' || areaRawNota === 'C'
+                      ? areaRawNota
+                      : ''
+                    : getLoadedAverageNota(s);
+                  const singleAreaEditable =
+                    isSingleArea &&
+                    canEditArea(session, rolesConfigured, selectedAreaFilter, locks, tutorValidado);
                   const comp = completionStats.map[idx];
+                  const hasConducta = String(s.conductaPuntaje ?? '').trim() !== '';
                   return (
                     <tr key={s.id} className="hover:bg-slate-50/70">
                       <td className="py-2.5 px-4 text-xs text-slate-500 tabular-nums">{idx + 1}</td>
@@ -1894,13 +2027,26 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                       </td>
                       <td className="py-2.5 px-3">
                         <select
-                          value={avg}
-                          disabled={!canEditIV_VII_VIII || session?.role === 'ROL_AREA'}
-                          onChange={(e) =>
-                            handleSetAllAreasForStudent(s, e.target.value as NivelLogro)
+                          value={cellNota}
+                          disabled={
+                            isSingleArea
+                              ? !singleAreaEditable
+                              : !canEditIV_VII_VIII || session?.role === 'ROL_AREA'
                           }
-                          className="h-8 px-2 text-xs font-semibold bg-white border border-slate-300 rounded-md disabled:opacity-50"
+                          onChange={(e) => {
+                            const nextVal = e.target.value as NivelLogro | '';
+                            if (!nextVal) return;
+                            if (isSingleArea) {
+                              handleUpdateSingleArea(s, selectedAreaFilter, { nota: nextVal });
+                            } else {
+                              handleSetAllAreasForStudent(s, nextVal);
+                            }
+                          }}
+                          className={`h-8 px-2 text-xs font-semibold bg-white border border-slate-300 rounded-md disabled:opacity-50 ${
+                            cellNota === '' ? 'text-slate-500' : 'text-slate-900'
+                          }`}
                         >
+                          <option value="">Sin NL</option>
                           <option value="AD">AD</option>
                           <option value="A">A</option>
                           <option value="B">B</option>
@@ -1908,27 +2054,35 @@ export const Step3BulkAndEdit: React.FC<Step3BulkAndEditProps> = ({
                         </select>
                       </td>
                       <td className="py-2.5 px-3">
-                        <input
-                          type="number"
-                          min={0}
-                          max={20}
-                          disabled={!canEditV_VI}
-                          value={s.conductaPuntaje}
-                          onChange={(e) => {
-                            const nextBand = evaluateConductaBand(
-                              e.target.value,
-                              behaviorPolicy.escalaConfirmada
-                            );
-                            onUpdateStudent(s.id, {
-                              conductaPuntaje: e.target.value,
-                              ...(nextBand.equivalencia
-                                ? { conductaNota: nextBand.equivalencia }
-                                : {}),
-                              personalizado: true,
-                            });
-                          }}
-                          className="w-16 h-8 px-2 text-xs border border-slate-300 rounded-md tabular-nums disabled:opacity-50"
-                        />
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            min={0}
+                            max={20}
+                            placeholder="Pend."
+                            disabled={!canEditV_VI}
+                            value={s.conductaPuntaje}
+                            onChange={(e) => {
+                              const nextBand = evaluateConductaBand(
+                                e.target.value,
+                                behaviorPolicy.escalaConfirmada
+                              );
+                              onUpdateStudent(s.id, {
+                                conductaPuntaje: e.target.value,
+                                ...(nextBand.equivalencia
+                                  ? { conductaNota: nextBand.equivalencia }
+                                  : {}),
+                                personalizado: true,
+                              });
+                            }}
+                            className="w-16 h-8 px-2 text-xs border border-slate-300 rounded-md tabular-nums disabled:opacity-50"
+                          />
+                          {!hasConducta && (
+                            <span className="text-[10px] text-slate-500 whitespace-nowrap">
+                              Aux.
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-2.5 px-3">
                         <select
